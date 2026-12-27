@@ -1,4 +1,4 @@
-import { permissionFor, translate } from './api.js'
+import { permissionFor, generateText } from './api.js'
 import { cache, createService } from './cache.js'
 
 const locked = chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
@@ -7,7 +7,7 @@ async function callModel(config, item) {
   if (!config?.model || !config.baseUrl) throw new Error('请先设置 API 地址和模型名称。')
   const origins = [permissionFor(config.baseUrl)]
   if (!await chrome.permissions.contains({origins})) throw new Error('服务访问权限已失效，请重新保存设置。')
-  return translate(config, item)
+  return generateText(config, item)
 }
 
 const service = createService(async item => {
@@ -41,10 +41,12 @@ async function handle(message, sender) {
     }
     return {}
   }
-  const {item} = message
-  if (!item?.text?.trim() || !item.id) throw new Error('未找到可翻译的文字。')
+  const {kind, id, text, context} = message.item ?? {}
+  if (!text?.trim() || !id) throw new Error('未找到可处理的文字。')
+  const item = {kind, id, text, context}
   if (message.type === 'read') return {value: await service.read(item)}
   if (message.type === 'translate') return service.request(item, message.force)
+  if (message.type === 'explain') return service.request({...item, task: 'explain'}, message.force)
   throw new Error('未知操作。')
 }
 

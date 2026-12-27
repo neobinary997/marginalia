@@ -74,7 +74,7 @@ test('自动恢复、节点复用、异步过期响应和动态新增都只读�
     if (message.item.text === 'Old') return pending.promise
     return {ok:true,value:message.item.text==='Changed'?'已保存':undefined}
   }}}
-  window.eval(source('extract.js')+'\n;'+source('content.js'))
+  window.eval(source('extract.js')+'\n;'+source('reading.js')+'\n;'+source('content.js'))
   doc.querySelector('[data-testid=tweetText]').textContent = 'Changed'
   doc.querySelector('main').insertAdjacentHTML('beforeend',legacy(2,'Other'))
   await delay(130)

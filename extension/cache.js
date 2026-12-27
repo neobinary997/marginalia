@@ -32,8 +32,11 @@ export const cache = {
   clear: () => transaction('readwrite', store => store.clear())
 }
 
-export async function cacheKey({kind, id, text, context}) {
-  const identity = [kind, id, text, kind === 'selection' ? context : null]
+export async function cacheKey({kind, id, text, context, task}) {
+  // Preserve old translation keys. An explanation always depends on its context.
+  const identity = task === 'explain'
+    ? ['explain', kind, id, text, context ?? {}]
+    : [kind, id, text, kind === 'selection' ? context : null]
   const bytes = new TextEncoder().encode(JSON.stringify(identity))
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
@@ -56,11 +59,11 @@ export function createService(run, store = cache) {
       const epoch = generation
       const key = await cacheKey(item)
       if (epoch !== generation) throw new Error('缓存已清除。')
-      if (pending.has(key)) return pending.get(key)
+      if (pending.has(key)) return {...await pending.get(key), reused: true}
       const job = (async () => {
         if (!force) {
           const saved = await store.get(key)
-          if (saved) return {value: saved}
+          if (saved) return {value: saved, reused: true}
         }
         if (epoch !== generation) throw new Error('缓存已清除。')
         const value = await run(item)
@@ -68,7 +71,7 @@ export function createService(run, store = cache) {
         try {
           await store.set(key, value)
         } catch {
-          return {value, warning: '本地缓存写入失败，译文仅在本次显示。'}
+          return {value, warning: '本地缓存写入失败，结果仅在本次显示。'}
         }
         return {value}
       })()

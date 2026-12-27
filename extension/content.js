@@ -14,6 +14,11 @@
     section.popup.dark { background:#1b2733; color:#f2f6fb; color-scheme:dark; }
     section.popup.light { background:white; color:#102030; color-scheme:light; }
     .tools { display:flex; gap:14px; align-items:center; flex-wrap:wrap; min-height:25px; }
+    section.reading { border-radius:24px; padding:8px 17px; font-size:13px; font-weight:500;
+      font-variant-numeric:tabular-nums; user-select:none; }
+    .reading span::before { content:''; display:inline-block; width:7px; height:7px; margin:0 7px 2px 0;
+      background:#1d9bf0; border-radius:50%; }
+    .reading button:last-child { color:inherit; }
     button { padding:0; background:none; border:0; font:500 13px/24px system-ui,sans-serif;
       color:color-mix(in srgb,#1d9bf0 76%,currentColor); cursor:pointer; }
     button:hover { text-decoration:underline; }
@@ -21,8 +26,17 @@
     button:disabled { opacity:.7; cursor:progress; }
     .result { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
     .result:not(:empty) { margin:4px 0 6px; padding:1px 0 1px 11px; border-left:2px solid #1d9bf080; }
+    .note { margin:6px 0 9px; padding:9px 13px 11px; border-radius:12px;
+      background:color-mix(in srgb,#199989 8%,transparent); font-size:14px; }
+    .note header { display:flex; align-items:center; gap:9px; margin-bottom:4px; font-size:13px; }
+    .note strong { color:color-mix(in srgb,#079d88 56%,currentColor); }
+    .note small { opacity:.75; font-size:12px; }
+    .note button { margin-left:auto; }
+    .note p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:1.65; }
+    .note .error { margin-top:4px; }
     .error { font-size:13px; color:inherit; overflow-wrap:anywhere; }
   `)
+  const reading = createReadingMode(panels, styles, themeFor)
 
   async function send(message) {
     let response
@@ -45,12 +59,15 @@
     const bar = document.createElement('div')
     const result = document.createElement('div')
     const error = document.createElement('div')
+    const note = document.createElement('div')
+    note.className = 'note'
+    note.setAttribute('aria-live', 'polite')
     bar.className = 'tools'
     result.className = 'result'
     result.setAttribute('aria-live', 'polite')
     error.className = 'error'
     error.setAttribute('role', 'status')
-    box.append(bar, result, error)
+    box.append(bar, result, error, note)
     shadow.append(box)
     for (const event of ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown', 'keyup']) {
       box.addEventListener(event, e => e.stopPropagation())
@@ -59,8 +76,12 @@
     let value = ''
     let closed = false
     let busy = false
+    let checked = false
+    let entry
     let sequence = 0
-    function button(label, action, disabled = false) {
+    let message = ''
+    const explanation = {value: '', warning: '', busy: false, open: false}
+    function button(label, action, disabled = false, parent = bar) {
       const el = document.createElement('button')
       el.type = 'button'
       el.textContent = label
@@ -69,11 +90,78 @@
         event.preventDefault()
         if (event.isTrusted) action()
       })
-      bar.append(el)
+      parent.append(el)
+      return el
     }
 
-    function render(message = '') {
+    function updateEntry() {
+      if (node && reading.available(node)) {
+        if (!entry) {
+          entry = button('译读本帖', () => reading.start(node))
+          entry.title = '随滚动翻译本帖及回复，每批最多 20 条，缓存不占额度'
+        }
+      } else {
+        entry?.remove()
+        entry = undefined
+      }
+    }
+
+    function payload() {
+      return node ? {...item, context: contextFor(node)} : item
+    }
+
+    async function explain(force = false) {
+      if (explanation.busy) return
+      explanation.busy = explanation.open = true
+      explanation.warning = ''
+      render()
+      try {
+        const response = await send({type: 'explain', item: payload(), force})
+        explanation.value = response.value
+        explanation.warning = response.warning
+      } catch (e) {
+        explanation.warning = e.message
+      }
+      explanation.busy = false
+      if (host.isConnected && (!node || same(describe(node), item))) render()
+    }
+
+    function renderExplanation() {
+      const {open, busy, value, warning} = explanation
+      note.hidden = !open
+      if (!open && !value && !busy) {
+        const trigger = button('帮我理解', () => explain())
+        trigger.title = '用 AI 解释术语和语境，未缓存时会单独请求模型'
+      } else {
+        const toggle = button(open ? '收起解读' : '展开解读', () => {
+          explanation.open = !open
+          render()
+        })
+        toggle.setAttribute('aria-expanded', String(open))
+      }
+      if (!open) return note.replaceChildren()
+      const header = document.createElement('header')
+      const title = document.createElement('strong')
+      title.textContent = 'AI 解读'
+      const hint = document.createElement('small')
+      hint.textContent = '仅供参考'
+      header.append(title, hint)
+      if (busy) button('解读中…', null, true, header)
+      else button(value ? '重新解读' : '重试解读', () => explain(!!value), false, header)
+      const text = document.createElement('p')
+      text.textContent = value
+      note.replaceChildren(header, text)
+      if (warning) {
+        const detail = document.createElement('div')
+        detail.className = 'error'
+        detail.textContent = warning
+        note.append(detail)
+      }
+    }
+
+    function render() {
       bar.replaceChildren()
+      entry = undefined
       result.textContent = closed ? '' : value
       error.textContent = message
       if (busy) button('翻译中…', null, true)
@@ -84,7 +172,14 @@
         const partial = node?.querySelector('button, [data-testid="tweet-text-show-more-link"]')
         button(message ? '重试' : popup ? '翻译选中内容' : partial ? '翻译可见部分' : '翻译成中文', () => load(true))
       }
-      if (message) button('设置', () => send({type: 'settings'}).catch(e => render(e.message)))
+      renderExplanation()
+      if (message || (explanation.open && explanation.warning)) {
+        button('设置', () => send({type: 'settings'}).catch(e => {
+          message = e.message
+          render()
+        }))
+      }
+      updateEntry()
       if (popup) {
         button('关闭', dismiss)
         const {width, height} = host.getBoundingClientRect()
@@ -98,28 +193,32 @@
       const token = ++sequence
       if (active) {
         busy = true
+        message = ''
         render()
       }
       let response
       try {
-        const payload = active && node ? {...item, context: contextFor(node)} : item
-        response = await send({type: active ? 'translate' : 'read', item: payload, force})
+        response = await send({type: active ? 'translate' : 'read', item: active ? payload() : item, force})
       } catch (e) {
         response = {warning: e.message}
       }
-      if (!host.isConnected || sequence !== token) return
+      if (!host.isConnected || sequence !== token) return response
+      checked = true
       busy = false
       if (response.value) {
         value = response.value
         closed = false
       }
-      render(response.warning)
+      message = response.warning || ''
+      render()
+      if (node) reading.schedule()
+      return response
     }
 
     if (popup) {
       box.className = 'popup ' + theme
       box.setAttribute('role', 'dialog')
-      box.setAttribute('aria-label', '旁译 · 划词翻译')
+      box.setAttribute('aria-label', '旁译 · 划词翻译与解读')
       box.addEventListener('keydown', event => {
         if (event.key === 'Escape') dismiss()
       })
@@ -128,10 +227,11 @@
     } else {
       host.style.color = getComputedStyle(node).color
       node.after(host)
+      reading.observe(node)
       load(false)
     }
     render()
-    return {host, item}
+    return {host, item, updateEntry, ready: () => checked && !busy && !value, translate: () => load(true)}
   }
 
   function same(a, b) {
@@ -143,6 +243,7 @@
     scanTimer = null
     for (const [node, current] of panels) {
       if (!node.isConnected || !node.matches(units) || node.nextElementSibling !== current.host) {
+        reading.unobserve(node)
         current.host.remove()
         panels.delete(node)
         if (node.isConnected && node.matches(units)) dirty.add(node)
@@ -152,12 +253,17 @@
       if (!node.isConnected || !node.matches(units)) continue
       const item = describe(node)
       const current = panels.get(node)
-      if (same(current?.item, item)) continue
+      if (same(current?.item, item)) {
+        current.updateEntry()
+        continue
+      }
+      reading.unobserve(node)
       current?.host.remove()
       panels.delete(node)
       if (item) panels.set(node, panel(item, node))
     }
     dirty.clear()
+    reading.schedule()
   }
 
   function collect(root) {
@@ -192,9 +298,7 @@
   }
 
   // X's chosen theme can differ from the OS theme used by the toolbar.
-  function selectionTheme(range) {
-    const start = range.startContainer
-    const el = start.nodeType === 1 ? start : start.parentElement
+  function themeFor(el) {
     const color = getComputedStyle(el.closest(units) || el).color
     const rgb = color.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
     if (!rgb) return ''
@@ -210,7 +314,8 @@
     const item = selection(range, text)
     if (!item) return
     dismiss()
-    floating = panel(item, null, range.getBoundingClientRect(), selectionTheme(range))
+    const start = range.startContainer
+    floating = panel(item, null, range.getBoundingClientRect(), themeFor(start.nodeType === 1 ? start : start.parentElement))
   }
   document.addEventListener('pointerdown', e => {
     if (e.target !== floating?.host) dismiss()
@@ -226,6 +331,7 @@
   window.addEventListener('resize', dismiss)
   chrome.runtime.onMessage.addListener(message => {
     if (message.type !== 'cleared') return
+    reading.exit()
     dismiss()
     for (const current of panels.values()) current.host.remove()
     panels.clear()

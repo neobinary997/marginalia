@@ -61,7 +61,9 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
   }
   globalThis.fetch = async (address, options) => {
     calls.push({address:String(address),...options})
-    return Response.json({choices:[{message:{content:'测试译文'}}]})
+    const prompt = JSON.parse(options.body).messages[0].content
+    const content = prompt.includes('阅读助手') ? '测试解读' : '测试译文'
+    return Response.json({choices:[{message:{content}}]})
   }
   await import('../extension/background.js')
   await import('../extension/options.js')
@@ -107,7 +109,18 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
   assert.equal((await send({type:'test',config})).ok,false)
   assert.equal((await send({type:'clear'})).ok,false)
   assert.equal((await send({type:'translate',item},'https://x.com.invalid/')).ok,false)
+  assert.equal((await send({type:'explain',item},'https://x.com.invalid/')).ok,false)
   assert.equal(calls.length,2)
+  const explain = {type:'explain',item:{...item,context:{parent:'Previous post'}}}
+  assert.equal((await send(explain)).value,'测试解读')
+  assert.equal((await send(explain)).reused,true)
+  assert.equal(calls.length,3)
+  assert.deepEqual(JSON.parse(JSON.parse(calls[2].body).messages[1].content),
+    {text:item.text,context:explain.item.context})
+  assert.equal((await send({...explain,force:true})).value,'测试解读')
+  assert.equal(calls.length,4)
+  assert.deepEqual(await send({type:'read',item}),{ok:true,value:'测试译文'})
+  assert.deepEqual(await send({type:'count'},url),{ok:true,count:2})
   set('baseUrl','https://different.example.com/v1')
   assert.equal(doc.querySelector('#apiKey').value,'')
   assert.ok((await send({type:'clear'},url)).ok)

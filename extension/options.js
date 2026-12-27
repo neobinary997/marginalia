@@ -128,7 +128,7 @@ dialog.addEventListener('close', async () => {
     const result = await chrome.runtime.sendMessage({ type: 'clear' })
     if (!result?.ok) throw new Error(result?.error || '清空失败，请重试。')
     showCount(0)
-    show(cacheStatus, '已清空所有本地译文。', 'success')
+    show(cacheStatus, '已清空所有本地译文和解读。', 'success')
   } catch (error) {
     clear.disabled = false
     show(cacheStatus, error.message || '清空失败，请重试。', 'error')

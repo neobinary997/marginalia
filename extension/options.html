@@ -33,7 +33,7 @@
             </svg>
           </button>
         </div>
-        <p id="keyHint">密钥仅保存在本机。翻译时会向该服务发送原文和相关上下文。</p>
+        <p id="keyHint">密钥仅保存在本机。翻译和解读时会向该服务发送原文及相关上下文。</p>
         <div class="actions">
           <button type="submit" class="primary">保存设置</button>
           <button id="test" type="submit" aria-describedby="testHint">测试连接</button>
@@ -44,15 +44,15 @@
     </form>
     <section aria-labelledby="cacheTitle">
       <div>
-        <h2 id="cacheTitle">本地译文 <span id="count"></span></h2>
-        <p>切换模型会保留已有译文。</p>
+        <h2 id="cacheTitle">本地缓存 <span id="count"></span></h2>
+        <p>切换模型会保留译文和解读。</p>
       </div>
       <button id="clear" type="button">清空缓存</button>
     </section>
     <p id="cacheStatus" role="status"></p>
     <dialog id="confirmClear" aria-labelledby="confirmTitle">
       <form method="dialog">
-        <h2 id="confirmTitle">清空所有本地译文？</h2>
+        <h2 id="confirmTitle">清空所有本地译文和解读？</h2>
         <p>此操作无法撤销。模型设置会保留。</p>
         <div class="actions">
           <button value="cancel" autofocus>取消</button>

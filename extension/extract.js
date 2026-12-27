@@ -115,5 +115,47 @@ const xReader = (() => {
     return {kind: 'selection', id: source ? source.kind + ':' + source.id : location.pathname, text, context}
   }
 
-  return {units, article, describe, contextFor, selection}
+  // Bind the session to the actual list. X can recycle the focal article as
+  // the reader scrolls, so keeping just that article would lose the replies.
+  const row = 'li, [data-testid="cellInnerDiv"]'
+  const excluded = 'aside, [data-testid="sidebarColumn"], [aria-hidden="true"], [hidden], [data-testid="placementTracking"]'
+  function discussion(node) {
+    const id = location.pathname.match(/^\/(?:\w+|i\/web)\/status\/(\d+)\/?$/)?.[1]
+    const root = node.closest(article)
+    if (!id || !root || !root.closest(mainColumn) || node.closest(excluded) ||
+        postId(root) !== id || root.querySelector(tweet) !== node) return
+    const list = (root.closest(row) || root).parentElement
+    return {id, list}
+  }
+
+  function discussionPosts(scope) {
+    const {id, list} = scope
+    const elements = [...list.querySelectorAll('article, h2, [role="heading"]')]
+    const focus = elements.findIndex(el => el.matches(article) && postId(el) === id)
+    const posts = new Set()
+    // Once the recommendations heading scrolls out of the virtual list, do
+    // not mistake the remaining recommendations for newly loaded replies.
+    if (focus < 0 && scope.boundary && !list.contains(scope.boundary)) return posts
+    for (const el of elements.slice(Math.max(0, focus))) {
+      if (el.matches(article)) {
+        if ((el.closest(row) || el).parentElement !== list) continue
+        const body = el.querySelector(tweet)
+        if (body && !body.closest(excluded)) posts.add(body)
+      } else if (!el.closest(article)) {
+        scope.boundary = el
+        break
+      }
+    }
+    return posts
+  }
+
+  function readable(node, item) {
+    if (item.kind !== 'post' || postId(node.closest(article)) !== item.id || plain(node) !== item.text) return false
+    const text = item.text.replace(/https?:\/\/\S+|@[\w]+/gi, '')
+    if (!/\p{L}/u.test(text) || /^zh\b/i.test(node.lang)) return false
+    return !/\p{Script=Han}/u.test(text) || /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(text) ||
+      (text.match(/[a-z]/gi)?.length || 0) > (text.match(/\p{Script=Han}/gu)?.length || 0) * 2
+  }
+
+  return {units, article, describe, contextFor, selection, discussion, discussionPosts, readable}
 })()
