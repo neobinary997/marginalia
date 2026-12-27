@@ -14,7 +14,7 @@ pnpm package
 
 安装包写入 `dist/`，解压后根目录即包含 manifest.json。增加扩展资源时，检查打包清单和安装包测试。提交的变更会通过 GitHub Actions 运行测试和打包，产物仅用于验证，不会自动发布。
 
-发布正式版时，请将通过校验的安装包以固定文件名 `marginalia-x.zip` 上传到 Release，再将该版本设为 Latest。中英文 README 的下载链接都依赖这个文件名。
+发布正式版时，请将通过校验的安装包以固定文件名 `marginalia-x.zip` 上传到 Release，再将该版本设为 Latest。README 的下载链接依赖这个文件名。
 
 ## 手动验收
 

@@ -1,5 +1,3 @@
-**简体中文** · [English](README.en.md)
-
 # 旁译 Marginalia
 
 **[下载最新版 Chrome 扩展（ZIP）][download]** · [查看更新说明](https://github.com/neobinary997/marginalia-x/releases/latest)
