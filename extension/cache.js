@@ -26,6 +26,7 @@ async function transaction(mode, action) {
 }
 
 export const cache = {
+  count: () => transaction('readonly', store => store.count()),
   get: key => transaction('readonly', store => store.get(key)),
   set: (key, value) => transaction('readwrite', store => store.put(value, key)),
   clear: () => transaction('readwrite', store => store.clear())

@@ -9,7 +9,35 @@ const status = document.querySelector('#status')
 const clear = document.querySelector('#clear')
 const dialog = document.querySelector('#confirmClear')
 const cacheStatus = document.querySelector('#cacheStatus')
+const state = document.querySelector('#state')
+const count = document.querySelector('#count')
+const reveal = document.querySelector('#reveal')
 let keyOrigin
+
+function maskKey(hidden = true) {
+  key.type = hidden ? 'password' : 'text'
+  reveal.setAttribute('aria-pressed', String(!hidden))
+  reveal.setAttribute('aria-label', hidden ? '显示密钥' : '隐藏密钥')
+}
+
+reveal.addEventListener('click', () => maskKey(key.type === 'text'))
+
+function showCount(total) {
+  count.textContent = total.toLocaleString('zh-CN') + ' 条'
+  clear.disabled = total === 0
+}
+
+async function loadCount() {
+  clear.disabled = true
+  try {
+    const result = await chrome.runtime.sendMessage({type: 'count'})
+    if (!Number.isInteger(result?.count)) throw new Error()
+    showCount(result.count)
+  } catch {
+    show(cacheStatus, '暂时无法读取缓存数量。', 'error')
+    clear.disabled = false
+  }
+}
 
 function show(element, message, state = '') {
   element.textContent = message
@@ -31,19 +59,24 @@ async function load() {
     model.value = config?.model ?? ''
     key.value = config?.apiKey ?? ''
     keyOrigin = origin()
+    if (config?.model && config.baseUrl) show(state, '已保存', 'success')
+    else show(state, '待配置')
     fields.disabled = false
   } catch {
+    show(state, '读取失败', 'error')
     show(status, '无法读取设置，请重新打开设置弹窗。', 'error')
   }
 }
 
 form.addEventListener('input', event => {
+  show(state, '未保存')
   show(status, '')
   if (event.target === key) keyOrigin = origin()
   if (event.target !== address || !key.value) return
   const nextOrigin = origin()
   if (nextOrigin && nextOrigin !== keyOrigin) {
     key.value = ''
+    maskKey()
     keyOrigin = null
     show(status, '服务地址已更换，已清空旧密钥。请填写新服务的密钥。')
   }
@@ -54,6 +87,7 @@ form.addEventListener('submit', async event => {
   const test = event.submitter?.id === 'test'
   const config = { baseUrl: address.value.trim(), model: model.value.trim(), apiKey: key.value.trim() }
   fields.disabled = true
+  maskKey()
   try {
     const url = endpoint(config.baseUrl)
     if (!config.model) throw new Error('请填写模型名称。')
@@ -71,6 +105,7 @@ form.addEventListener('submit', async event => {
       show(status, '连接成功。点击「保存设置」应用当前配置。', 'success')
     } else {
       await chrome.storage.local.set({ config })
+      show(state, '已保存', 'success')
       show(status, '设置已保存。', 'success')
     }
   } catch (error) {
@@ -92,12 +127,13 @@ dialog.addEventListener('close', async () => {
   try {
     const result = await chrome.runtime.sendMessage({ type: 'clear' })
     if (!result?.ok) throw new Error(result?.error || '清空失败，请重试。')
+    showCount(0)
     show(cacheStatus, '已清空所有本地译文。', 'success')
   } catch (error) {
-    show(cacheStatus, error.message || '清空失败，请重试。', 'error')
-  } finally {
     clear.disabled = false
+    show(cacheStatus, error.message || '清空失败，请重试。', 'error')
   }
 })
 
 load()
+loadCount()

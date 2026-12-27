@@ -1,5 +1,5 @@
 import { permissionFor, translate } from './api.js'
-import { createService } from './cache.js'
+import { cache, createService } from './cache.js'
 
 const locked = chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
 
@@ -19,6 +19,7 @@ async function handle(message, sender) {
   await locked
   if (sender.id !== chrome.runtime.id) throw new Error('未知请求来源。')
   if (sender.url === chrome.runtime.getURL('options.html')) {
+    if (message.type === 'count') return {count: await cache.count()}
     if (message.type === 'test') {
       await callModel(message.config, {text: 'Hello, world!'})
       return {}
@@ -36,7 +37,7 @@ async function handle(message, sender) {
     try {
       await chrome.action.openPopup({windowId: sender.tab?.windowId})
     } catch {
-      throw new Error('请点击浏览器工具栏或扩展菜单中的「X 译读」打开设置。')
+      throw new Error('请点击浏览器工具栏或扩展菜单中的「旁译」打开设置。')
     }
     return {}
   }

@@ -9,12 +9,15 @@
     :host { display:block; text-align:left; direction:ltr; min-width:0; }
     section { font:15px/1.55 system-ui,sans-serif; color:inherit; cursor:auto; }
     section.popup { background:Canvas; color:CanvasText; color-scheme:light dark;
-      box-shadow:0 4px 22px #17253130; border:1px solid #8796a74d; border-radius:13px;
+      box-shadow:0 8px 26px #17253126,0 2px 5px #1725310d; border:1px solid #8796a74d; border-radius:13px;
       padding:8px 13px; max-width:min(370px,82vw); max-height:45vh; overflow:auto; }
+    section.popup.dark { background:#1b2733; color:#f2f6fb; color-scheme:dark; }
+    section.popup.light { background:white; color:#102030; color-scheme:light; }
     .tools { display:flex; gap:14px; align-items:center; flex-wrap:wrap; min-height:25px; }
     button { padding:0; background:none; border:0; font:500 13px/24px system-ui,sans-serif;
       color:color-mix(in srgb,#1d9bf0 76%,currentColor); cursor:pointer; }
     button:hover { text-decoration:underline; }
+    button:focus-visible { outline:2px solid currentColor; outline-offset:2px; border-radius:3px; }
     button:disabled { opacity:.7; cursor:progress; }
     .result { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
     .result:not(:empty) { margin:4px 0 6px; padding:1px 0 1px 11px; border-left:2px solid #1d9bf080; }
@@ -32,7 +35,7 @@
     return response
   }
 
-  function panel(item, node, rect) {
+  function panel(item, node, rect, theme) {
     const popup = !node
     const host = document.createElement('x-reader-ui')
     const shadow = host.attachShadow({mode: 'closed'})
@@ -114,7 +117,12 @@
     }
 
     if (popup) {
-      box.className = 'popup'
+      box.className = 'popup ' + theme
+      box.setAttribute('role', 'dialog')
+      box.setAttribute('aria-label', '旁译 · 划词翻译')
+      box.addEventListener('keydown', event => {
+        if (event.key === 'Escape') dismiss()
+      })
       Object.assign(host.style, {position: 'fixed', zIndex: '2147483647', width: 'max-content'})
       document.body.append(host)
     } else {
@@ -183,6 +191,17 @@
     floating = undefined
   }
 
+  // X's chosen theme can differ from the OS theme used by the toolbar.
+  function selectionTheme(range) {
+    const start = range.startContainer
+    const el = start.nodeType === 1 ? start : start.parentElement
+    const color = getComputedStyle(el.closest(units) || el).color
+    const rgb = color.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+    if (!rgb) return ''
+    const [, r, g, b] = rgb
+    return r * 0.21 + g * 0.72 + b * 0.07 > 155 ? 'dark' : 'light'
+  }
+
   function showSelection() {
     const selected = getSelection()
     const text = selected?.toString().trim()
@@ -191,7 +210,7 @@
     const item = selection(range, text)
     if (!item) return
     dismiss()
-    floating = panel(item, null, range.getBoundingClientRect())
+    floating = panel(item, null, range.getBoundingClientRect(), selectionTheme(range))
   }
   document.addEventListener('pointerdown', e => {
     if (e.target !== floating?.host) dismiss()
