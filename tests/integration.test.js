@@ -1,0 +1,101 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {readFileSync, existsSync} from 'node:fs'
+import {JSDOM} from 'jsdom'
+import 'fake-indexeddb/auto'
+
+const asset = path => new URL('../extension/' + path, import.meta.url)
+const read = path => readFileSync(asset(path),'utf8')
+
+test('安装入口引用的文件均存在，内容脚本只匹配 X 和 Twitter', () => {
+  const manifest = JSON.parse(read('manifest.json'))
+  for (const file of [manifest.background.service_worker,manifest.options_page,
+    ...manifest.content_scripts.flatMap(entry => entry.js), ...Object.values(manifest.icons ?? {})]) {
+    assert.ok(existsSync(asset(file)),file)
+  }
+  for (const rule of manifest.content_scripts.flatMap(entry => entry.matches)) {
+    assert.match(rule,/^https:\/\/(www\.)?(x|twitter)\.com\/\*$/)
+  }
+  assert.deepEqual(manifest.permissions,['storage'])
+})
+
+test('使用模拟 Chrome 和模型串联设置页、后台消息、缓存和错误处理',async t => {
+  const url = 'chrome-extension://demo/options.html'
+  const dom = new JSDOM(read('options.html'),{url})
+  const doc = dom.window.document
+  const originalFetch = globalThis.fetch
+  t.after(() => {
+    dom.window.close()
+    globalThis.fetch = originalFetch
+    delete globalThis.chrome
+    delete globalThis.document
+  })
+  let listener
+  let config
+  let granted = false
+  let trusted = false
+  let cleared = false
+  const calls = []
+  const send = (msg,from='https://x.com/home') => new Promise(resolve => {
+    assert.equal(listener(msg,{url:from,id:'demo'},resolve),true)
+  })
+  globalThis.document = doc
+  globalThis.chrome = {
+    runtime: {
+      getURL: () => url, id:'demo', onMessage:{addListener(fn){ listener=fn }},
+      sendMessage: msg => send(msg,url)
+    },
+    storage: {local:{
+      async setAccessLevel({accessLevel}){trusted = accessLevel==='TRUSTED_CONTEXTS'},
+      async get(){return {config}},
+      async set(data){config=data.config}
+    }},
+    action: {onClicked:{addListener(){}}},
+    permissions: {
+      async request({origins}){assert.deepEqual(origins,['https://api.example.com/*']);return granted},
+      async contains(){return granted}
+    },
+    tabs:{async query(){return [{id:5}]},async sendMessage(id,msg){cleared=id===5 && msg.type==='cleared'}}
+  }
+  globalThis.fetch = async (address, options) => {
+    calls.push({address:String(address),...options})
+    return Response.json({choices:[{message:{content:'测试译文'}}]})
+  }
+  await import('../extension/background.js')
+  await import('../extension/options.js')
+  assert.ok(trusted)
+  const set = (id,value) => {
+    doc.getElementById(id).value = value
+    doc.getElementById(id).dispatchEvent(new dom.window.Event('input',{bubbles:true}))
+  }
+  const submit = async id => {
+    doc.querySelector('#settings').requestSubmit(doc.querySelector(id))
+    await new Promise(resolve => setImmediate(resolve))
+    return doc.querySelector('#status').textContent
+  }
+  set('baseUrl','https://api.example.com/v1')
+  set('model','example')
+  set('apiKey','mock-value')
+  assert.match(await submit('.primary'),/请允许/)
+  assert.equal(config,undefined)
+  granted = true
+  assert.match(await submit('#test'),/连接成功/)
+  assert.equal(config,undefined)
+  assert.match(await submit('.primary'),/已保存/)
+  const item = {kind:'post', id:'32', text:'A post'}
+  assert.equal((await send({type:'read',item})).value,undefined)
+  assert.equal(calls.length,1)
+  assert.equal((await send({type:'translate',item})).value,'测试译文')
+  assert.equal(calls[1].address,'https://api.example.com/v1/chat/completions')
+  assert.equal(calls[1].headers.Authorization,'Bearer mock-value')
+  assert.deepEqual(await send({type:'read',item}),{ok:true,value:'测试译文'})
+  assert.equal((await send({type:'test',config})).ok,false)
+  assert.equal((await send({type:'clear'})).ok,false)
+  assert.equal((await send({type:'translate',item},'https://x.com.invalid/')).ok,false)
+  assert.equal(calls.length,2)
+  set('baseUrl','https://different.example.com/v1')
+  assert.equal(doc.querySelector('#apiKey').value,'')
+  assert.ok((await send({type:'clear'},url)).ok)
+  assert.ok(cleared)
+  assert.equal((await send({type:'read',item})).value,undefined)
+})

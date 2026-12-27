@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>X 译读 · 设置</title>
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>X 译读</h1>
+      <p>主动翻译时，原文和相关上下文会发送到你配置的模型服务。已有译文优先从本地读取。</p>
+    </header>
+    <form id="settings">
+      <fieldset id="fields" disabled>
+        <legend>模型服务</legend>
+        <label for="baseUrl">API 地址</label>
+        <input id="baseUrl" type="url" required spellcheck="false" autocomplete="off"
+          placeholder="https://api.openai.com/v1" aria-describedby="addressHint">
+        <p id="addressHint">填写兼容 OpenAI 的接口地址，包含服务要求的路径，例如 /v1。测试连接会发送示例句，可能消耗少量额度。</p>
+        <label for="model">模型名称</label>
+        <input id="model" type="text" required spellcheck="false" autocomplete="off" placeholder="gpt-4.1-mini">
+        <label for="apiKey">API Key</label>
+        <input id="apiKey" type="password" spellcheck="false" autocomplete="off"
+          placeholder="服务无需密钥时可留空" aria-describedby="keyHint">
+        <p id="keyHint">密钥只保存在当前 Chrome 用户配置中。更换服务域名、协议或端口时请重新填写。</p>
+        <div class="actions">
+          <button type="submit" class="primary">保存设置</button>
+          <button id="test" type="submit">测试连接</button>
+        </div>
+      </fieldset>
+      <p id="status" role="status"></p>
+    </form>
+    <section aria-labelledby="cacheTitle">
+      <div>
+        <h2 id="cacheTitle">本地译文</h2>
+        <p>切换模型后仍可查看已保存的译文。</p>
+      </div>
+      <button id="clear" type="button">清空缓存</button>
+    </section>
+    <p id="cacheStatus" role="status"></p>
+    <dialog id="confirmClear" aria-labelledby="confirmTitle">
+      <form method="dialog">
+        <h2 id="confirmTitle">清空所有本地译文？</h2>
+        <p>清空后需要重新翻译才能查看译文。模型设置会保留。</p>
+        <div class="actions">
+          <button value="cancel" autofocus>取消</button>
+          <button value="clear" class="danger">确认清空</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>

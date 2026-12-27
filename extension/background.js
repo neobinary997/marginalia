@@ -1,0 +1,53 @@
+import { permissionFor, translate } from './api.js'
+import { createService } from './cache.js'
+
+const locked = chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
+
+async function callModel(config, item) {
+  if (!config?.model || !config.baseUrl) throw new Error('请先设置 API 地址和模型名称。')
+  const origins = [permissionFor(config.baseUrl)]
+  if (!await chrome.permissions.contains({origins})) throw new Error('服务访问权限已失效，请重新保存设置。')
+  return translate(config, item)
+}
+
+const service = createService(async item => {
+  const {config} = await chrome.storage.local.get('config')
+  return callModel(config, item)
+})
+
+async function handle(message, sender) {
+  await locked
+  if (sender.id !== chrome.runtime.id) throw new Error('未知请求来源。')
+  if (sender.url === chrome.runtime.getURL('options.html')) {
+    if (message.type === 'test') {
+      await callModel(message.config, {text: 'Hello, world!'})
+      return {}
+    }
+    if (message.type === 'clear') {
+      await service.clear()
+      const tabs = await chrome.tabs.query({})
+      await Promise.allSettled(tabs.filter(tab => tab.id != null).map(tab =>
+        chrome.tabs.sendMessage(tab.id, {type: 'cleared'})))
+      return {}
+    }
+  }
+  if (!/^https:\/\/(www\.)?(x|twitter)\.com\//.test(sender.url)) throw new Error('不支持此页面。')
+  if (message.type === 'settings') {
+    await chrome.runtime.openOptionsPage()
+    return {}
+  }
+  const {item} = message
+  if (!item?.text?.trim() || !item.id) throw new Error('未找到可翻译的文字。')
+  if (message.type === 'read') return {value: await service.read(item)}
+  if (message.type === 'translate') return service.request(item, message.force)
+  throw new Error('未知操作。')
+}
+
+chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage())
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  handle(message, sender).then(
+    result => reply({ok: true, ...result}),
+    error => reply({ok: false, error: error.message || '操作失败，请重试。'})
+  )
+  return true
+})
