@@ -2,6 +2,10 @@
 
 # Marginalia 旁译
 
+**[Download the latest Chrome extension (ZIP)][download]** · [Release notes](https://github.com/neobinary997/marginalia-x/releases/latest)
+
+[download]: https://github.com/neobinary997/marginalia-x/releases/latest/download/marginalia-x.zip
+
 **Read posts on X in the original language and get Simplified Chinese translations on demand.** Translate a whole post or just the phrase that caught your eye. When you revisit a translated post, Marginalia shows the saved translation beneath the original.
 
 [Quick start](#quick-start) · [Examples](#examples) · [Privacy](#privacy) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
@@ -12,8 +16,8 @@
 
 You’ll need Chrome 112 or later and access to a model that supports the OpenAI Chat Completions API. You can use a hosted service or run a model locally. **The extension interface is in Simplified Chinese.** The steps below include the labels you’ll see.
 
-1. On GitHub, choose **Code → Download ZIP**. Extract the archive to a folder you plan to keep.
-2. Open `chrome://extensions/`, enable **Developer mode**, and click **Load unpacked**. Select the **`extension`** folder. If you downloaded a standalone extension package, select the extracted folder containing `manifest.json`.
+1. [Download the latest extension ZIP][download] and extract it to a folder you plan to keep.
+2. Open `chrome://extensions/`, enable **Developer mode**, and click **Load unpacked**. Select the extracted folder that contains `manifest.json`.
 3. Open **旁译** from Chrome’s Extensions menu. Enter the API URL (**API 地址**), model ID (**模型名称**), and API key if required. Grant access to your chosen service when prompted.
 4. Click **测试连接** (Test connection) to send a sample sentence. Your provider may charge for this request. Click **保存设置** (Save settings) to apply the configuration.
 5. Refresh any open X tabs. Click **翻译成中文** (Translate to Chinese) below a post to see the translation inline.
@@ -64,7 +68,7 @@ Refresh the tab. X sometimes changes the page layout. If a post still has no but
 
 **How do I update without losing my settings?**
 
-Update the files in the original installation folder, click **Reload** for Marginalia at `chrome://extensions/`, and refresh X. Uninstalling the extension deletes its local settings and cache.
+[Download the latest ZIP][download] and extract its contents into the folder you originally loaded in Chrome. Click **Reload** for Marginalia at `chrome://extensions/`, then refresh X. Uninstalling the extension deletes its local settings and cache.
 
 **What if the connection test fails?**
 
