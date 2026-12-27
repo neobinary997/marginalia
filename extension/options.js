@@ -33,7 +33,7 @@ async function load() {
     keyOrigin = origin()
     fields.disabled = false
   } catch {
-    show(status, '无法读取设置，请重新打开此页面。', 'error')
+    show(status, '无法读取设置，请重新打开设置弹窗。', 'error')
   }
 }
 

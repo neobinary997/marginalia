@@ -9,7 +9,9 @@ const read = path => readFileSync(asset(path),'utf8')
 
 test('安装入口引用的文件均存在，内容脚本只匹配 X 和 Twitter', () => {
   const manifest = JSON.parse(read('manifest.json'))
-  for (const file of [manifest.background.service_worker,manifest.options_page,
+  assert.equal(manifest.action.default_popup, 'options.html')
+  assert.equal(manifest.options_page, undefined)
+  for (const file of [manifest.background.service_worker,manifest.action.default_popup,
     ...manifest.content_scripts.flatMap(entry => entry.js), ...Object.values(manifest.icons ?? {})]) {
     assert.ok(existsSync(asset(file)),file)
   }
@@ -19,7 +21,7 @@ test('安装入口引用的文件均存在，内容脚本只匹配 X 和 Twitter
   assert.deepEqual(manifest.permissions,['storage'])
 })
 
-test('使用模拟 Chrome 和模型串联设置页、后台消息、缓存和错误处理',async t => {
+test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和错误处理',async t => {
   const url = 'chrome-extension://demo/options.html'
   const dom = new JSDOM(read('options.html'),{url})
   const doc = dom.window.document
@@ -37,7 +39,7 @@ test('使用模拟 Chrome 和模型串联设置页、后台消息、缓存和错
   let cleared = false
   const calls = []
   const send = (msg,from='https://x.com/home') => new Promise(resolve => {
-    assert.equal(listener(msg,{url:from,id:'demo'},resolve),true)
+    assert.equal(listener(msg,{url:from,id:'demo',tab:{windowId:7}},resolve),true)
   })
   globalThis.document = doc
   globalThis.chrome = {
@@ -50,7 +52,7 @@ test('使用模拟 Chrome 和模型串联设置页、后台消息、缓存和错
       async get(){return {config}},
       async set(data){config=data.config}
     }},
-    action: {onClicked:{addListener(){}}},
+    action: {async openPopup({windowId}){assert.equal(windowId,7)}},
     permissions: {
       async request({origins}){assert.deepEqual(origins,['https://api.example.com/*']);return granted},
       async contains(){return granted}
@@ -64,6 +66,9 @@ test('使用模拟 Chrome 和模型串联设置页、后台消息、缓存和错
   await import('../extension/background.js')
   await import('../extension/options.js')
   assert.ok(trusted)
+  assert.deepEqual(await send({type:'settings'}),{ok:true})
+  delete chrome.action.openPopup
+  assert.match((await send({type:'settings'})).error,/工具栏/)
   const set = (id,value) => {
     doc.getElementById(id).value = value
     doc.getElementById(id).dispatchEvent(new dom.window.Event('input',{bubbles:true}))

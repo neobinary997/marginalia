@@ -33,7 +33,11 @@ async function handle(message, sender) {
   }
   if (!/^https:\/\/(www\.)?(x|twitter)\.com\//.test(sender.url)) throw new Error('不支持此页面。')
   if (message.type === 'settings') {
-    await chrome.runtime.openOptionsPage()
+    try {
+      await chrome.action.openPopup({windowId: sender.tab?.windowId})
+    } catch {
+      throw new Error('请点击浏览器工具栏或扩展菜单中的「X 译读」打开设置。')
+    }
     return {}
   }
   const {item} = message
@@ -43,7 +47,6 @@ async function handle(message, sender) {
   throw new Error('未知操作。')
 }
 
-chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage())
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   handle(message, sender).then(
     result => reply({ok: true, ...result}),
