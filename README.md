@@ -1,81 +1,88 @@
-**English** · [简体中文](README.zh-CN.md)
+**简体中文** · [English](README.en.md)
 
-# Marginalia 旁译
+# 旁译 Marginalia
 
-**[Download the latest Chrome extension (ZIP)][download]** · [Release notes](https://github.com/neobinary997/marginalia-x/releases/latest)
+**[下载最新版 Chrome 扩展（ZIP）][download]** · [查看更新说明](https://github.com/neobinary997/marginalia-x/releases/latest)
 
 [download]: https://github.com/neobinary997/marginalia-x/releases/latest/download/marginalia-x.zip
 
-**Read posts on X in the original language and get Simplified Chinese translations on demand.** Translate a whole post or just the phrase that caught your eye. When you revisit a translated post, Marginalia shows the saved translation beneath the original.
+**在 X 上按需阅读中文译文的 Chrome 扩展。** 浏览时保留原文，遇到感兴趣的帖子或没看懂的术语再点翻译。回到同一条帖子，已保存的译文会自动显示。
 
-[Quick start](#quick-start) · [Examples](#examples) · [Privacy](#privacy) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
+[为什么做旁译？](#为什么做旁译) · [安装与配置](#安装与配置) · [使用示例](#使用示例) · [常见问题](#常见问题) · [隐私说明](PRIVACY.md) · [参与开发](CONTRIBUTING.md)
 
-![An X post with the original English text above its Chinese translation](docs/images/cover-en.png)
+![旁译将整条帖子的中文译文放在原文下方，可收起或重新翻译](docs/images/cover.png)
 
-## Quick start
+## 为什么做旁译？
 
-You’ll need Chrome 112 or later and access to a model that supports the OpenAI Chat Completions API. You can use a hosted service or run a model locally. **The extension interface is in Simplified Chinese.** The steps below include the labels you’ll see.
+以前，我常在 B 站、抖音和微信视频号上看 AI 资讯。看得多了，我发现很多视频的源头，其实就是 X（Twitter）上的一条帖子。等这些内容经过搬运、剪辑和解读，再出现在我的推荐页里，原帖下的讨论往往已经有了新进展，有些上下文也在转述中丢失了。
 
-1. [Download the latest extension ZIP][download] and extract it to a folder you plan to keep.
-2. Open `chrome://extensions/`, enable **Developer mode**, and click **Load unpacked**. Select the extracted folder that contains `manifest.json`.
-3. Open **旁译** from Chrome’s Extensions menu. Enter the API URL (**API 地址**), model ID (**模型名称**), and API key if required. Grant access to your chosen service when prompted.
-4. Click **测试连接** (Test connection) to send a sample sentence. Your provider may charge for this request. Click **保存设置** (Save settings) to apply the configuration.
-5. Refresh any open X tabs. Click **翻译成中文** (Translate to Chinese) below a post to see the translation inline.
+我想第一时间听听做研究、写代码的人自己怎么说。比如新模型发布时，除了读发布帖，我还想看看大家在评论区提出了哪些质疑，开发团队又是怎么回应的。
+
+可我的英文水平有限。碰到看不懂的句子，就得复制、切出去翻译，再回来找刚才读到哪儿了。几次下来，思路就断了。
+
+于是我做了旁译。我希望刷 X 能像刷微博一样轻松。原文一直都在，想看中文时，点一下就好。
+
+**离信息源更近一点，给自己多留一点独立判断的空间。**
+
+## 安装与配置
+
+需要 Chrome 112 或更新版本，以及一个兼容 OpenAI Chat Completions 的模型服务。可以使用自己的 API Key，也可以连接本机运行的模型。
+
+1. [下载最新版插件安装包][download]，将 ZIP 解压到一个长期保留的文件夹。
+2. 在地址栏输入 `chrome://extensions/`，开启「开发者模式」，点击「加载已解压的扩展程序」，选择解压后直接包含 `manifest.json` 的文件夹。
+3. 点击浏览器扩展菜单里的「旁译」。在弹窗填写 API 地址、模型名称和密钥，允许访问你指定的服务。点击「测试连接」会发送一句示例，可能产生少量费用。**测试成功后还需要点击「保存设置」。**
+4. 刷新已打开的 X 页面。找到一条帖子，点击「翻译成中文」即可在原文下方阅读。
 
 <details>
-<summary>Which API URL should I enter?</summary>
+<summary>API 地址应该怎么填？</summary>
 
-Use the model ID supplied by your provider. The examples below show how Marginalia resolves the URL.
+模型名称使用服务商给出的模型 ID。下表中的地址仅作格式示例。
 
-| URL you enter | Endpoint Marginalia calls |
+| 你填写的地址 | 旁译请求的接口 |
 | --- | --- |
 | `https://api.example.com` | `https://api.example.com/v1/chat/completions` |
 | `https://gateway.example.com/openai/v1` | `https://gateway.example.com/openai/v1/chat/completions` |
-| `http://localhost:1234/v1/chat/completions` | The same URL |
+| `http://localhost:1234/v1/chat/completions` | 原地址 |
 
-Remote services require HTTPS. HTTP is supported on `localhost` and `127.0.0.1`. Leave the key blank if your service doesn’t require authentication. Services that only offer the Responses API are currently unsupported.
+远程地址要求 HTTPS。本机支持 `http://localhost` 或 `http://127.0.0.1`。无需认证时可将密钥留空。暂不支持仅提供 Responses API 的服务。
 
 </details>
 
-## Examples
+## 使用示例
 
-![Left: translating a selected technical term in dark mode. Right: configuring a local model in the toolbar popup.](docs/images/examples.png)
+![左侧为划词翻译浮窗，右侧为工具栏中的模型设置](docs/images/examples.png)
 
-View full size · [Selection popup](docs/images/selection.png) · [Model settings](docs/images/settings.png)
+单独查看大图　[划词翻译](docs/images/selection.png) · [模型设置](docs/images/settings.png)
 
-*The extension rendered these examples on a local demo page using fictional posts, sample translations, and a mock configuration.*
+*图中界面由插件代码在本地示例页渲染。帖子、译文和配置均为演示数据。*
 
-- **Translate a post.** Read posts, replies, quoted posts, and profile bios alongside their translations. Collapse the translation with **收起译文** or try again with **重新翻译**. A failed retry leaves the previous translation intact.
-- **Follow a conversation.** Marginalia uses relevant text already on the page to help the model interpret pronouns and technical terms. It doesn’t fetch the rest of the thread.
-- **Look up a phrase.** Select text and click **翻译选中内容**. The popup shows the translation of just the selection. Press Esc or click outside to dismiss it. Editable fields are excluded.
-- **Revisit a translation.** Saved translations reappear automatically on posts. Translating the same selection in the same context reuses its cached result. Switching models keeps your previous translations.
+- **看一条帖子**　正文、回复、引用和个人简介都提供翻译入口。译文可以收起，重新翻译失败时仍保留旧结果。
+- **读一段讨论**　页面上有相关上文时，旁译会把它作为参考，帮助模型理解代词和术语。不会另行抓取整条讨论。
+- **查一个说法**　选中网页文字，再点「翻译选中内容」。浮窗只显示选中部分的译文，按 Esc 或点击别处关闭。编辑框中的内容不参与划词翻译。
+- **回看已读内容**　整条译文自动恢复。划词时，相同内容和语境可复用上次结果。切换模型不会删除已有译文，想换个译法可以点击「重新翻译」。
 
-## Privacy
+## 数据留在哪里？
 
-Scrolling through X only checks the local cache. When you request a new translation, Marginalia sends the text and relevant context to the service you chose. The extension has no translation server of its own and collects no browsing analytics.
+滚动信息流只查本机缓存。翻译新内容时，原文和相关上下文会发送给你配置的服务。旁译没有自建翻译服务器，也不收集浏览统计。
 
-Your API key and translations stay in your Chrome profile between sessions. The key is sent to your configured provider for authentication. Only use providers you trust and avoid translating sensitive content. See the [privacy guide in Chinese](PRIVACY.md) for details about permissions, storage, and deleting data.
+密钥和译文保存在当前 Chrome 用户配置中。请只使用可信服务，避免翻译不希望第三方看到的内容。查看[数据流向、权限和清理方式](PRIVACY.md)。
 
-## FAQ
+## 常见问题
 
-**Why does the button say 翻译可见部分 (Translate visible text)?**
+**为什么有时显示「翻译可见部分」？**
+X 折叠了长帖。先点击「显示更多」再翻译，可以读到更完整的译文。展开全文或原文发生编辑后，需要重新点击翻译。
 
-X has collapsed a long post. Expand it before translating to include the full text. Expanding a post or editing its contents changes the source text, so you’ll need to request a new translation.
+**页面没有翻译按钮怎么办？**
+先刷新页面。X 不同版本的页面结构可能有差异，暂时可以选中文字翻译。图片、音视频和无法选中的文字暂不支持。
 
-**What if the translate button is missing?**
+**怎么升级并保留数据？**
+[下载最新版安装包][download]，将压缩包内的文件解压到原安装目录并覆盖旧文件。到 `chrome://extensions/` 点击旁译的「重新加载」，再刷新 X。请勿先卸载，卸载会删除本地配置和缓存。
 
-Refresh the tab. X sometimes changes the page layout. If a post still has no button, select the text instead. Images, audio, video, and text you can’t select are currently unsupported.
-
-**How do I update without losing my settings?**
-
-[Download the latest ZIP][download] and extract its contents into the folder you originally loaded in Chrome. Click **Reload** for Marginalia at `chrome://extensions/`, then refresh X. Uninstalling the extension deletes its local settings and cache.
-
-**What if the connection test fails?**
-
-Check the API URL, model ID, and site permission. Requests time out after 26 seconds. If your provider redirects requests, enter the final endpoint directly. Before reporting an issue, remove account details, keys, request headers, and private content from screenshots.
+**连接失败怎么办？**
+检查地址、模型 ID 和服务授权。请求超时限制为 26 秒。如果服务返回重定向，请直接填写最终接口地址。提交问题前请移除截图中的账号、密钥、请求头和私人内容。
 
 ---
 
-[Development](CONTRIBUTING.md) · [Design](docs/design.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[开发与测试](CONTRIBUTING.md) · [技术设计](docs/design.md) · [更新记录](CHANGELOG.md) · [MIT 许可证](LICENSE)
 
-Marginalia is an independent project unaffiliated with X Corp. All trademarks belong to their respective owners.
+旁译是独立开发的扩展，与 X Corp. 无隶属关系。X 及相关品牌标识归各自权利人所有。
