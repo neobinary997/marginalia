@@ -7,6 +7,7 @@ const xReader = (() => {
   const status = /\/(?:[\w]+|i\/web)\/status\/(\d+)/
   const pathId = path => path.match(status)?.[1]
   const mainColumn = '[data-testid="primaryColumn"], main'
+  const contextLimit = 1800
 
   function postPath(root) {
     return root?.dataset.href || root?.parentElement?.dataset.href ||
@@ -41,16 +42,34 @@ const xReader = (() => {
     return {kind: 'post', id: id || location.pathname, text}
   }
 
+  // New X groups a reply chain in a single list item under the focal post.
+  function chainParent(root, list, focused) {
+    const group = root.closest('li')
+    if (!group || group.parentElement !== list) return ''
+    const chain = [...group.querySelectorAll(article)]
+    const offset = chain.indexOf(root)
+    if (offset > 0) return plain(chain[offset - 1].querySelector(tweet))
+    if (focused && offset === 0 && group !== focused.closest('li')) return plain(focused.querySelector(tweet))
+    return ''
+  }
+
   // A sibling in the feed is not evidence of a reply. Restrict inference to
   // the open thread and its visible author links, never a random previous post.
-  function parentText(root, context) {
+  function parentText(root, context, scope) {
     const thread = pathId(location.pathname)
     const column = root.closest(mainColumn)
     if (!thread || !column) return ''
     const timeline = root.closest('section, [role=region]') || column
     const posts = [...timeline.querySelectorAll(article)]
     const focused = posts.find(el => postId(el) === thread)
-    if (!focused) return ''
+    if (!focused) {
+      if (scope?.id !== thread || !postId(root) || !discussionPosts(scope).has(root.querySelector(tweet))) return ''
+      const parent = chainParent(root, scope.list)
+      if (parent) return parent
+      // A recycled focal post supplies background, not proof of a direct reply.
+      if (scope.thread) context.thread = scope.thread
+      return ''
+    }
     const index = posts.indexOf(root)
     if (focused === root) {
       const previous = posts[index - 1]
@@ -58,14 +77,8 @@ const xReader = (() => {
       return ''
     }
     if (index <= posts.indexOf(focused)) return ''
-    // New X groups a reply chain in a single list item under the focal post.
-    const group = root.closest('li')
-    if (group && focused.closest('li')?.parentElement === group.parentElement) {
-      const chain = [...group.querySelectorAll(article)]
-      const offset = chain.indexOf(root)
-      if (offset > 0) return plain(chain[offset - 1].querySelector(tweet))
-      if (offset === 0 && group !== focused.closest('li')) return plain(focused.querySelector(tweet))
-    }
+    const parent = chainParent(root, focused.closest('li')?.parentElement, focused)
+    if (parent) return parent
     const handle = postPath(focused).split('/')[1]
     if (!handle) return ''
     const links = [...root.querySelectorAll('a[href]')]
@@ -76,30 +89,30 @@ const xReader = (() => {
     if (references) return text
     const cell = root.closest('[data-testid="cellInnerDiv"]')
     if (text && cell && focused.closest('[data-testid="cellInnerDiv"]')?.parentElement === cell.parentElement) {
-      context.thread = text.slice(0, 1800)
+      context.thread = text.slice(0, contextLimit)
     }
     return ''
   }
 
-  function contextFor(node) {
+  function contextFor(node, scope) {
     const root = node.closest(article)
     const context = {}
     if (!root || root.querySelector(tweet) !== node) return context
     const quote = plain(root.querySelectorAll(tweet)[1])
-    const parent = parentText(root, context)
-    if (quote) context.quote = quote.slice(0, 1800)
-    if (parent) context.parent = parent.slice(0, 1800)
+    const parent = parentText(root, context, scope)
+    if (quote) context.quote = quote.slice(0, contextLimit)
+    if (parent) context.parent = parent.slice(0, contextLimit)
     return context
   }
 
-  function selection(range, text) {
+  function selection(range, text, scope) {
     const start = range.startContainer
     const el = start.nodeType === 1 ? start : start.parentElement
     if (!el || el.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),x-reader-ui')) return null
     const unit = el.closest(units)
     const block = el.closest(units + ',p,li,blockquote,pre,h1,h2,h3,[lang]') || el
     const source = unit && describe(unit)
-    const context = unit ? contextFor(unit) : {}
+    const context = unit ? contextFor(unit, scope) : {}
     if (block.contains(range.endContainer) && !block.matches('body,main,html,article')) {
       const paragraph = plain(block)
       const prefix = range.cloneRange()
@@ -125,7 +138,7 @@ const xReader = (() => {
     if (!id || !root || !root.closest(mainColumn) || node.closest(excluded) ||
         postId(root) !== id || root.querySelector(tweet) !== node) return
     const list = (root.closest(row) || root).parentElement
-    return {id, list}
+    return {id, list, thread: plain(node).slice(0, contextLimit)}
   }
 
   function discussionPosts(scope) {

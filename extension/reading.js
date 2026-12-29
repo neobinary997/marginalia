@@ -1,5 +1,5 @@
 // The allowance belongs to one explicit click, in one tab and one discussion.
-function createReadingMode(panels, styles, themeFor) {
+function createReadingMode(panels, styles, themeFor, dismissSelection) {
   const limit = 20
   const parallel = 2
   let session
@@ -17,6 +17,7 @@ function createReadingMode(panels, styles, themeFor) {
     session.observer?.disconnect()
     session.host.remove()
     session = undefined
+    dismissSelection()
     updateEntries()
   }
 
@@ -145,8 +146,21 @@ function createReadingMode(panels, styles, themeFor) {
   document.addEventListener('visibilitychange', schedule)
   return {
     start, exit, schedule,
+    get scope() {
+      if (path === location.pathname && session?.host.isConnected && session.scope.list.isConnected) {
+        return session.scope
+      }
+    },
     available: node => !session && !!xReader.discussion(node),
-    observe: node => session?.observer?.observe(node),
+    observe(node, item) {
+      if (!session) return
+      session.observer?.observe(node)
+      // Refresh after an edit, expansion or remount, even while paused.
+      const {scope} = session
+      if (item.id !== scope.id) return
+      const current = xReader.discussion(node)
+      if (current?.list === scope.list) scope.thread = current.thread
+    },
     unobserve: node => session?.observer?.unobserve(node)
   }
 }

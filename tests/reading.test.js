@@ -60,8 +60,9 @@ function fixture(t, html, {path = '/user/status/1', cache = new Map(), translate
     matches[0].click()
   }
   const ids = () => calls.filter(call => call.type === 'translate').map(call => call.item.id)
+  const context = id => calls.find(call => call.type === 'translate' && call.item.id === id).item.context
   const scroll = () => window.dispatchEvent(new window.Event('scroll'))
-  return {window, doc, calls, buttons, click, ids, scroll}
+  return {window, doc, calls, buttons, click, ids, context, scroll}
 }
 
 test('信息流只读取缓存，详情页仅主帖提供译读入口', async t => {
@@ -139,12 +140,19 @@ test('讨论以外的帖子和切换详情后的新内容不会自动翻译', as
   page.click('译读本帖')
   await until(() => page.ids().includes('2'), '应处理当前讨论的回复')
   page.window.history.pushState({}, '', '/user/status/3')
-  page.doc.querySelector('ul').innerHTML = modern(3, 'New topic') + modern(4, 'New reply')
+  const list = page.doc.querySelector('ul')
+  list.innerHTML = modern(3, 'New topic')
   page.scroll()
   await until(() => page.buttons('译读本帖').length === 1, '新详情应恢复手动入口')
   await delay(150)
   assert.deepEqual(page.ids(), ['1', '2'])
   assert.equal(page.buttons('退出').length, 0)
+  page.click('译读本帖')
+  await until(() => page.ids().includes('3'), '应译读新主帖')
+  list.innerHTML = modern(4, 'New reply')
+  await until(() => page.ids().includes('4'), '应译读新讨论')
+  assert.equal(page.context('4').thread, 'New topic')
+  assert.equal(page.context('4').parent, undefined)
 })
 
 test('服务出错时暂停且不自动重试，恢复后继续下一条', async t => {
@@ -174,9 +182,39 @@ test('主帖滚出虚拟列表后仍处理新回复，跳过无正文和已处�
     modern(4, '中文评论') + modern(5, 'Next reply')
   await until(() => page.ids().includes('5'), '应处理动态加载的可见回复')
   assert.deepEqual(page.ids(), ['1', '2', '5'])
+  assert.equal(page.context('5').thread, 'First')
+  assert.equal(page.context('5').parent, undefined)
   list.insertAdjacentHTML('beforeend', '<li><h2>Discover more</h2></li>' + modern(6, 'Other'))
   await delay(180)
   list.innerHTML = modern(7, 'More recommendations')
   await delay(180)
   assert.deepEqual(page.ids(), ['1', '2', '5'])
+})
+
+test('主帖移除后，同一回复链优先使用可见上文并保留引用', async t => {
+  const page = fixture(t, '<ul>' + modern(1, 'Topic') + modern(2, 'Parent') + '</ul>')
+  page.click('译读本帖')
+  await until(() => page.ids().includes('2'), '应译读上文')
+  const child = modern(3, 'Child').replace('</article>',
+    '<div role="link" data-href="/user/status/8"><div data-testid="tweetText">Quote</div></div></article>')
+  page.doc.querySelector('ul').innerHTML = (modern(2, 'Parent') + child).replace('</li><li>', '')
+  await until(() => page.ids().includes('3'), '应译读链内回复')
+  assert.equal(page.context('3').parent, 'Parent')
+  assert.equal(page.context('3').quote, 'Quote')
+  assert.equal(page.context('3').thread, undefined)
+})
+
+test('暂停时展开的主帖更新语境，恢复后只携带限定长度的正文', async t => {
+  const page = fixture(t, '<section>' + legacy(1, 'Short') + '</section>')
+  page.click('译读本帖')
+  page.click('暂停')
+  const expanded = 'Expanded '.repeat(210)
+  page.doc.querySelector('[data-testid=tweetText]').textContent = expanded
+  await until(() => page.calls.some(call => call.item.text === expanded.trim()), '应识别展开的正文')
+  page.doc.querySelector('section').innerHTML = legacy(2, 'When?')
+  page.click('恢复')
+  await until(() => page.ids().includes('2'), '应译读新回复')
+  assert.deepEqual(page.ids(), ['2'])
+  assert.equal(page.context('2').thread, expanded.slice(0, 1800))
+  assert.equal(page.context('2').parent, undefined)
 })

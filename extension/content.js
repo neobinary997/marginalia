@@ -36,7 +36,7 @@
     .note .error { margin-top:4px; }
     .error { font-size:13px; color:inherit; overflow-wrap:anywhere; }
   `)
-  const reading = createReadingMode(panels, styles, themeFor)
+  const reading = createReadingMode(panels, styles, themeFor, dismiss)
 
   async function send(message) {
     let response
@@ -107,7 +107,7 @@
     }
 
     function payload() {
-      return node ? {...item, context: contextFor(node)} : item
+      return node ? {...item, context: contextFor(node, reading.scope)} : item
     }
 
     async function explain(force = false) {
@@ -227,7 +227,7 @@
     } else {
       host.style.color = getComputedStyle(node).color
       node.after(host)
-      reading.observe(node)
+      reading.observe(node, item)
       load(false)
     }
     render()
@@ -311,7 +311,7 @@
     const text = selected?.toString().trim()
     if (!text || !selected.rangeCount || selected.isCollapsed) return
     const range = selected.getRangeAt(0)
-    const item = selection(range, text)
+    const item = selection(range, text, reading.scope)
     if (!item) return
     dismiss()
     const start = range.startContainer
