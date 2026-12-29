@@ -3,6 +3,21 @@ import { cache, createService } from './cache.js'
 
 const locked = chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
 
+const appearanceOf = value => value === 'light' || value === 'dark' ? value : 'auto'
+
+async function notifyTabs(message) {
+  const tabs = await chrome.tabs.query({})
+  await Promise.allSettled(tabs.filter(tab => tab.id != null).map(tab =>
+    chrome.tabs.sendMessage(tab.id, message)))
+}
+
+// Never forward the config (including the API key) to content scripts.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.appearance) {
+    notifyTabs({type: 'appearance', appearance: appearanceOf(changes.appearance.newValue)})
+  }
+})
+
 async function callModel(config, item) {
   if (!config?.model || !config.baseUrl) throw new Error('请先设置 API 地址和模型名称。')
   const origins = [permissionFor(config.baseUrl)]
@@ -26,13 +41,15 @@ async function handle(message, sender) {
     }
     if (message.type === 'clear') {
       await service.clear()
-      const tabs = await chrome.tabs.query({})
-      await Promise.allSettled(tabs.filter(tab => tab.id != null).map(tab =>
-        chrome.tabs.sendMessage(tab.id, {type: 'cleared'})))
+      await notifyTabs({type: 'cleared'})
       return {}
     }
   }
   if (!/^https:\/\/(www\.)?(x|twitter)\.com\//.test(sender.url)) throw new Error('不支持此页面。')
+  if (message.type === 'appearance') {
+    const {appearance} = await chrome.storage.local.get('appearance')
+    return {appearance: appearanceOf(appearance)}
+  }
   if (message.type === 'settings') {
     try {
       await chrome.action.openPopup({windowId: sender.tab?.windowId})

@@ -1,42 +1,13 @@
 (() => {
   const {units, article, describe, contextFor, selection} = xReader
+  const {styles, icon, iconButton, place} = xReaderUI
   const panels = new Map()
   let floating
   let scanTimer
+  let appearance = 'auto'
+  let openedMenu
 
-  const styles = new CSSStyleSheet()
-  styles.replaceSync(`
-    :host { display:block; text-align:left; direction:ltr; min-width:0; }
-    section { font:15px/1.55 system-ui,sans-serif; color:inherit; cursor:auto; }
-    section.popup { background:Canvas; color:CanvasText; color-scheme:light dark;
-      box-shadow:0 8px 26px #17253126,0 2px 5px #1725310d; border:1px solid #8796a74d; border-radius:13px;
-      padding:8px 13px; max-width:min(370px,82vw); max-height:45vh; overflow:auto; }
-    section.popup.dark { background:#1b2733; color:#f2f6fb; color-scheme:dark; }
-    section.popup.light { background:white; color:#102030; color-scheme:light; }
-    .tools { display:flex; gap:14px; align-items:center; flex-wrap:wrap; min-height:25px; }
-    section.reading { border-radius:24px; padding:8px 17px; font-size:13px; font-weight:500;
-      font-variant-numeric:tabular-nums; user-select:none; }
-    .reading span::before { content:''; display:inline-block; width:7px; height:7px; margin:0 7px 2px 0;
-      background:#1d9bf0; border-radius:50%; }
-    .reading button:last-child { color:inherit; }
-    button { padding:0; background:none; border:0; font:500 13px/24px system-ui,sans-serif;
-      color:color-mix(in srgb,#1d9bf0 76%,currentColor); cursor:pointer; }
-    button:hover { text-decoration:underline; }
-    button:focus-visible { outline:2px solid currentColor; outline-offset:2px; border-radius:3px; }
-    button:disabled { opacity:.7; cursor:progress; }
-    .result { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
-    .result:not(:empty) { margin:4px 0 6px; padding:1px 0 1px 11px; border-left:2px solid #1d9bf080; }
-    .note { margin:6px 0 9px; padding:9px 13px 11px; border-radius:12px;
-      background:color-mix(in srgb,#199989 8%,transparent); font-size:14px; }
-    .note header { display:flex; align-items:center; gap:9px; margin-bottom:4px; font-size:13px; }
-    .note strong { color:color-mix(in srgb,#079d88 56%,currentColor); }
-    .note small { opacity:.75; font-size:12px; }
-    .note button { margin-left:auto; }
-    .note p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; line-height:1.65; }
-    .note .error { margin-top:4px; }
-    .error { font-size:13px; color:inherit; overflow-wrap:anywhere; }
-  `)
-  const reading = createReadingMode(panels, styles, themeFor, dismiss)
+  const reading = createReadingMode(panels, themeFor, dismiss)
 
   async function send(message) {
     let response
@@ -49,25 +20,34 @@
     return response
   }
 
-  function panel(item, node, rect, theme) {
+  function element(tag, className, text) {
+    const el = document.createElement(tag)
+    if (className) el.className = className
+    if (text) el.textContent = text
+    return el
+  }
+
+  function panel(item, node, rect, anchor = node) {
     const popup = !node
     const host = document.createElement('x-reader-ui')
     const shadow = host.attachShadow({mode: 'closed'})
     shadow.adoptedStyleSheets = [styles]
-    const box = document.createElement('section')
+    const box = element('section', popup ? 'popup selection' : 'inline')
     box.lang = 'zh-CN'
-    const bar = document.createElement('div')
-    const result = document.createElement('div')
-    const error = document.createElement('div')
-    const note = document.createElement('div')
-    note.className = 'note'
+    const bar = element('div', 'tools')
+    const result = element('div', 'result')
+    const error = element('div', 'error')
+    const note = element('div', 'note')
+    const detail = element('div', 'error')
+    const explanationText = element('p')
+    const header = element('header')
+    const title = element('strong')
+    title.append(icon('explain'), 'AI 解读')
+    header.append(title, element('small', '', '仅供参考'))
+    note.append(header, explanationText, detail)
     note.setAttribute('aria-live', 'polite')
-    bar.className = 'tools'
-    result.className = 'result'
     result.setAttribute('aria-live', 'polite')
-    error.className = 'error'
     error.setAttribute('role', 'status')
-    box.append(bar, result, error, note)
     shadow.append(box)
     for (const event of ['click', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'keydown', 'keyup']) {
       box.addEventListener(event, e => e.stopPropagation())
@@ -80,12 +60,13 @@
     let entry
     let sequence = 0
     let message = ''
+    let selectedTask
     const explanation = {value: '', warning: '', busy: false, open: false}
-    function button(label, action, disabled = false, parent = bar) {
-      const el = document.createElement('button')
+    function button(parent, action, symbol, label) {
+      const el = element('button')
       el.type = 'button'
-      el.textContent = label
-      el.disabled = disabled
+      if (symbol) el.append(icon(symbol))
+      if (label) el.append(label)
       el.addEventListener('click', event => {
         event.preventDefault()
         if (event.isTrusted) action()
@@ -97,7 +78,7 @@
     function updateEntry() {
       if (node && reading.available(node)) {
         if (!entry) {
-          entry = button('译读本帖', () => reading.start(node))
+          entry = button(bar, () => reading.start(node), 'lines', '译读本帖')
           entry.title = '随滚动翻译本帖及回复，每批最多 20 条，缓存不占额度'
         }
       } else {
@@ -126,67 +107,121 @@
       if (host.isConnected && (!node || same(describe(node), item))) render()
     }
 
-    function renderExplanation() {
-      const {open, busy, value, warning} = explanation
-      note.hidden = !open
-      if (!open && !value && !busy) {
-        const trigger = button('帮我理解', () => explain())
-        trigger.title = '用 AI 解释术语和语境，未缓存时会单独请求模型'
-      } else {
-        const toggle = button(open ? '收起解读' : '展开解读', () => {
-          explanation.open = !open
-          render()
-        })
-        toggle.setAttribute('aria-expanded', String(open))
-      }
-      if (!open) return note.replaceChildren()
-      const header = document.createElement('header')
-      const title = document.createElement('strong')
-      title.textContent = 'AI 解读'
-      const hint = document.createElement('small')
-      hint.textContent = '仅供参考'
-      header.append(title, hint)
-      if (busy) button('解读中…', null, true, header)
-      else button(value ? '重新解读' : '重试解读', () => explain(!!value), false, header)
-      const text = document.createElement('p')
-      text.textContent = value
-      note.replaceChildren(header, text)
-      if (warning) {
-        const detail = document.createElement('div')
-        detail.className = 'error'
-        detail.textContent = warning
-        note.append(detail)
-      }
+    const translate = button(bar, () => {
+      if (popup) selectedTask = selectedTask === 'translate' ? null : 'translate'
+      if (!value && !busy && (!popup || selectedTask)) return load(true)
+      if (!popup) closed = !closed
+      render()
+    }, 'translate')
+    const translateLabel = element('span')
+    translate.append(translateLabel)
+    const arrow = icon('chevron')
+    if (!popup) translate.append(arrow)
+
+    const interpret = button(bar, () => {
+      if (popup) selectedTask = selectedTask === 'explain' ? null : 'explain'
+      if (!explanation.value && !explanation.busy && (!popup || selectedTask)) return explain()
+      if (!popup) explanation.open = !explanation.open
+      render()
+    }, 'explain')
+    const interpretLabel = element('span')
+    interpret.append(interpretLabel)
+    interpret.title = '用 AI 解释术语和语境，未缓存时会单独请求模型'
+
+    const extras = element('div', 'extras')
+    extras.hidden = true
+    function closeMenu() {
+      extras.hidden = true
+      more.setAttribute('aria-expanded', 'false')
+      if (openedMenu?.host === host) openedMenu = undefined
+    }
+    function toggleMenu() {
+      if (!extras.hidden) return closeMenu()
+      openedMenu?.close()
+      extras.replaceChildren()
+      if (value && !busy) button(extras, () => {
+        closeMenu()
+        more.focus()
+        load(true, true)
+      }, 'refresh', '重新翻译')
+      if (explanation.value && !explanation.busy) button(extras, () => {
+        closeMenu()
+        more.focus()
+        explain(true)
+      }, 'explain', '重新解读')
+      openedMenu = {host, close: closeMenu}
+      extras.hidden = false
+      more.setAttribute('aria-expanded', 'true')
+      extras.firstElementChild?.focus()
+    }
+    let more
+    if (!popup) {
+      more = button(bar, toggleMenu)
+      iconButton(more, 'more', '更多操作')
+      more.setAttribute('aria-expanded', 'false')
+      bar.addEventListener('click', event => {
+        if (!more.contains(event.target) && !extras.hidden) closeMenu()
+      })
+    }
+    const settings = button(bar, () => send({type: 'settings'}).catch(e => {
+      if (popup && selectedTask === 'explain') explanation.warning = e.message
+      else message = e.message
+      render()
+    }), null, '设置')
+
+    let output, refresh
+    if (popup) {
+      output = element('div', 'output')
+      const body = element('div', 'body')
+      output.append(result, note)
+      refresh = button(output, () => selectedTask === 'translate' ? load(true, !!value) : explain(!!explanation.value))
+      body.append(bar, output, error)
+      box.append(body)
+      iconButton(button(bar, dismiss), 'close', '关闭')
+    } else {
+      box.append(result, bar, extras, error, note)
     }
 
     function render() {
-      bar.replaceChildren()
-      entry = undefined
-      result.textContent = closed ? '' : value
-      error.textContent = message
-      if (busy) button('翻译中…', null, true)
-      else if (value) {
-        button(closed ? '展开译文' : '收起译文', () => { closed = !closed; render() })
-        button('重新翻译', () => load(true, true))
-      } else {
-        const partial = node?.querySelector('button, [data-testid="tweet-text-show-more-link"]')
-        button(message ? '重试' : popup ? '翻译选中内容' : partial ? '翻译可见部分' : '翻译成中文', () => load(true))
-      }
-      renderExplanation()
-      if (message || (explanation.open && explanation.warning)) {
-        button('设置', () => send({type: 'settings'}).catch(e => {
-          message = e.message
-          render()
-        }))
-      }
-      updateEntry()
+      const showingNote = popup ? selectedTask === 'explain' : explanation.open
+      const showingTranslation = popup ? selectedTask === 'translate' : !closed
+      result.textContent = showingTranslation ? value : ''
+      error.textContent = !popup || showingTranslation ? message : ''
+      note.hidden = !showingNote
+      explanationText.textContent = explanation.busy ? '解读中…' : explanation.value
+      detail.textContent = explanation.warning
+      settings.hidden = !error.textContent && !(showingNote && explanation.warning)
       if (popup) {
-        button('关闭', dismiss)
-        const {width, height} = host.getBoundingClientRect()
-        const left = Math.max(8, Math.min(rect.left, innerWidth - width - 10))
-        const top = rect.bottom + height + 12 < innerHeight ? rect.bottom + 7 : Math.max(8, rect.top - height - 7)
-        Object.assign(host.style, {left: left + 'px', top: top + 'px'})
+        translateLabel.textContent = busy ? '翻译中…' : '翻译'
+        interpretLabel.textContent = '帮我理解'
+        translate.setAttribute('aria-pressed', String(showingTranslation))
+        interpret.setAttribute('aria-pressed', String(showingNote))
+        box.classList.toggle('expanded', !!selectedTask)
+        output.hidden = !selectedTask
+        result.hidden = !showingTranslation
+        result.classList.toggle('short', value.length <= 24)
+        if (showingTranslation && busy && !value) result.textContent = '翻译中…'
+        const current = showingNote ? explanation : {value, busy}
+        refresh.hidden = current.busy
+        iconButton(refresh, 'refresh', (current.value ? '重新' : '重试') + (showingNote ? '解读' : '翻译'))
+        place(host, box, rect, anchor.closest(units))
+        return
       }
+      const partial = node.querySelector('button, [data-testid="tweet-text-show-more-link"]')
+      translate.className = 'primary'
+      translate.disabled = busy
+      translateLabel.textContent = busy ? '翻译中…' : value ? (closed ? '展开译文' : '译文')
+        : message ? '重试' : partial ? '翻译可见部分' : '翻译成中文'
+      arrow.style.display = value && !busy ? '' : 'none'
+      translate.setAttribute('aria-expanded', String(!!value && !closed))
+      translate.setAttribute('aria-label', value && !closed && !busy ? '收起译文' : translateLabel.textContent)
+      interpretLabel.textContent = explanation.busy ? '解读中…'
+        : explanation.value ? (showingNote ? '收起解读' : '展开解读')
+        : explanation.warning ? '重试解读' : '帮我理解'
+      interpret.disabled = explanation.busy
+      interpret.setAttribute('aria-expanded', String(showingNote))
+      more.hidden = (!value || busy) && (!explanation.value || explanation.busy)
+      updateEntry()
     }
 
     async function load(active, force = false) {
@@ -215,23 +250,39 @@
       return response
     }
 
+    function refreshTheme() {
+      // Inline typography must still contrast with X if a floating theme is forced.
+      const color = getComputedStyle(anchor.closest(units) || anchor).color
+      const pageTheme = themeFromColor(color)
+      const theme = appearance === 'auto' ? pageTheme : appearance
+      if (node) host.style.color = color
+      box.dataset.theme = popup ? theme : pageTheme
+      note.dataset.theme = theme
+    }
+    box.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return
+      if (popup) dismiss()
+      else if (!extras.hidden) {
+        closeMenu()
+        more.focus()
+      }
+    })
     if (popup) {
-      box.className = 'popup ' + theme
       box.setAttribute('role', 'dialog')
       box.setAttribute('aria-label', '旁译 · 划词翻译与解读')
-      box.addEventListener('keydown', event => {
-        if (event.key === 'Escape') dismiss()
-      })
       Object.assign(host.style, {position: 'fixed', zIndex: '2147483647', width: 'max-content'})
       document.body.append(host)
     } else {
-      host.style.color = getComputedStyle(node).color
+      box.addEventListener('focusout', e => {
+        if (!box.contains(e.relatedTarget)) closeMenu()
+      })
       node.after(host)
       reading.observe(node, item)
       load(false)
     }
+    refreshTheme()
     render()
-    return {host, item, updateEntry, ready: () => checked && !busy && !value, translate: () => load(true)}
+    return {host, item, updateEntry, refreshTheme, ready: () => checked && !busy && !value, translate: () => load(true)}
   }
 
   function same(a, b) {
@@ -243,6 +294,7 @@
     scanTimer = null
     for (const [node, current] of panels) {
       if (!node.isConnected || !node.matches(units) || node.nextElementSibling !== current.host) {
+        if (openedMenu?.host === current.host) openedMenu.close()
         reading.unobserve(node)
         current.host.remove()
         panels.delete(node)
@@ -258,6 +310,7 @@
         continue
       }
       reading.unobserve(node)
+      if (current && openedMenu?.host === current.host) openedMenu.close()
       current?.host.remove()
       panels.delete(node)
       if (item) panels.set(node, panel(item, node))
@@ -298,13 +351,27 @@
   }
 
   // X's chosen theme can differ from the OS theme used by the toolbar.
-  function themeFor(el) {
-    const color = getComputedStyle(el.closest(units) || el).color
+  function themeFromColor(color) {
     const rgb = color.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
-    if (!rgb) return ''
+    if (!rgb) return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
     const [, r, g, b] = rgb
     return r * 0.21 + g * 0.72 + b * 0.07 > 155 ? 'dark' : 'light'
   }
+
+  function themeFor(el) {
+    return appearance === 'auto' ? themeFromColor(getComputedStyle(el).color) : appearance
+  }
+
+  function updateThemes() {
+    for (const current of panels.values()) current.refreshTheme()
+    floating?.refreshTheme()
+    reading.refreshTheme()
+  }
+  const themeObserver = new MutationObserver(updateThemes)
+  for (const el of [document.documentElement, document.body]) {
+    themeObserver.observe(el, {attributes:true, attributeFilter:['style','class','data-theme']})
+  }
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', updateThemes)
 
   function showSelection() {
     const selected = getSelection()
@@ -315,13 +382,15 @@
     if (!item) return
     dismiss()
     const start = range.startContainer
-    floating = panel(item, null, range.getBoundingClientRect(), themeFor(start.nodeType === 1 ? start : start.parentElement))
+    floating = panel(item, null, range.getBoundingClientRect(), start.nodeType === 1 ? start : start.parentElement)
   }
   document.addEventListener('pointerdown', e => {
+    if (openedMenu && e.target !== openedMenu.host) openedMenu.close()
     if (e.target !== floating?.host) dismiss()
   }, true)
   document.addEventListener('pointerup', e => {
-    if (e.button === 0 && e.target !== floating?.host) requestAnimationFrame(showSelection)
+    // A selection can survive a click on any of our closed shadow roots.
+    if (e.button === 0 && e.target.localName !== 'x-reader-ui') requestAnimationFrame(showSelection)
   }, true)
   document.addEventListener('keyup', e => {
     if (e.key === 'Escape') dismiss()
@@ -329,8 +398,20 @@
   })
   window.addEventListener('scroll', dismiss, {passive: true})
   window.addEventListener('resize', dismiss)
+  let appearanceUpdated = false
+  function setAppearance(value) {
+    const next = value === 'light' || value === 'dark' ? value : 'auto'
+    if (next === appearance) return
+    appearance = next
+    updateThemes()
+  }
   chrome.runtime.onMessage.addListener(message => {
+    if (message.type === 'appearance') {
+      appearanceUpdated = true
+      return setAppearance(message.appearance)
+    }
     if (message.type !== 'cleared') return
+    openedMenu?.close()
     reading.exit()
     dismiss()
     for (const current of panels.values()) current.host.remove()
@@ -338,4 +419,7 @@
     collect(document)
     flush()
   })
+  send({type:'appearance'}).then(response => {
+    if (!appearanceUpdated) setAppearance(response.appearance)
+  }).catch(() => {}) // Fall back to page colors if the extension was reloaded.
 })()

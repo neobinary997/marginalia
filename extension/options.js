@@ -12,7 +12,61 @@ const cacheStatus = document.querySelector('#cacheStatus')
 const state = document.querySelector('#state')
 const count = document.querySelector('#count')
 const reveal = document.querySelector('#reveal')
+const help = document.querySelector('#help')
+const hint = document.querySelector('#addressHint')
+const appearance = document.querySelector('#appearance')
+const appearanceStatus = document.querySelector('#appearanceStatus')
+const systemDark = document.defaultView.matchMedia?.('(prefers-color-scheme: dark)')
+let selectedAppearance = 'auto'
 let keyOrigin
+
+help.addEventListener('click', () => {
+  hint.hidden = !hint.hidden
+  help.setAttribute('aria-expanded', String(!hint.hidden))
+})
+
+function updateTheme() {
+  const dark = selectedAppearance === 'auto' ? systemDark?.matches : selectedAppearance === 'dark'
+  document.documentElement.dataset.appearance = dark ? 'dark' : 'light'
+}
+
+systemDark?.addEventListener('change', updateTheme)
+updateTheme()
+
+function applyAppearance(value) {
+  selectedAppearance = value === 'light' || value === 'dark' ? value : 'auto'
+  updateTheme()
+  for (const button of appearance.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.dataset.appearance === selectedAppearance))
+  }
+}
+
+async function loadAppearance() {
+  try {
+    const settings = await chrome.storage.local.get('appearance')
+    applyAppearance(settings.appearance)
+    appearance.disabled = false
+  } catch {
+    show(appearanceStatus, '无法读取外观设置，请重新打开设置弹窗。', 'error')
+  }
+}
+
+appearance.addEventListener('click', async event => {
+  const value = event.target.dataset.appearance
+  const previous = selectedAppearance
+  if (!value || value === previous || appearance.disabled) return
+  appearance.disabled = true
+  show(appearanceStatus, '')
+  applyAppearance(value)
+  try {
+    await chrome.storage.local.set({ appearance: value })
+  } catch {
+    applyAppearance(previous)
+    show(appearanceStatus, '外观设置保存失败，请重试。', 'error')
+  } finally {
+    appearance.disabled = false
+  }
+})
 
 function maskKey(hidden = true) {
   key.type = hidden ? 'password' : 'text'
@@ -23,7 +77,7 @@ function maskKey(hidden = true) {
 reveal.addEventListener('click', () => maskKey(key.type === 'text'))
 
 function showCount(total) {
-  count.textContent = total.toLocaleString('zh-CN') + ' 条'
+  count.textContent = total.toLocaleString('zh-CN') + ' 条译文与解读'
   clear.disabled = total === 0
 }
 
@@ -136,4 +190,5 @@ dialog.addEventListener('close', async () => {
 })
 
 load()
+loadAppearance()
 loadCount()

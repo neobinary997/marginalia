@@ -1,5 +1,6 @@
 // The allowance belongs to one explicit click, in one tab and one discussion.
-function createReadingMode(panels, styles, themeFor, dismissSelection) {
+function createReadingMode(panels, themeFor, dismissSelection) {
+  const {styles, icon, iconButton} = xReaderUI
   const limit = 20
   const parallel = 2
   let session
@@ -49,8 +50,16 @@ function createReadingMode(panels, styles, themeFor, dismissSelection) {
     let state = '译读中'
     if (s.paused) state = s.failed ? '出错已暂停' : '已暂停'
     if (full) state = s.pending ? '处理中' : '本批已满'
-    s.status.textContent = state + ' · ' + s.used + '/' + limit
-    s.action.textContent = full ? '继续 ' + limit + ' 条' : s.paused ? '恢复' : '暂停'
+    s.label.textContent = state
+    s.count.textContent = s.used + ' / ' + limit
+    if (full) {
+      s.action.classList.remove('round')
+      s.action.removeAttribute('aria-label')
+      s.action.removeAttribute('title')
+      s.action.textContent = '继续 ' + limit + ' 条'
+    } else {
+      iconButton(s.action, s.paused ? 'play' : 'pause', s.paused ? '恢复' : '暂停')
+    }
     s.action.disabled = full && s.pending > 0
   }
 
@@ -65,18 +74,25 @@ function createReadingMode(panels, styles, themeFor, dismissSelection) {
     shadow.adoptedStyleSheets = [styles]
     const box = document.createElement('section')
     box.lang = 'zh-CN'
-    box.className = 'popup tools reading ' + themeFor(node)
+    box.className = 'popup reading ' + themeFor(node)
     box.setAttribute('aria-label', '旁译 · 译读模式')
     const status = document.createElement('span')
     status.setAttribute('role', 'status')
     status.title = '本批新请求数，含处理中和失败的请求。缓存不计入。'
+    const label = document.createElement('span')
+    const count = document.createElement('small')
+    status.append(label, count)
     const action = document.createElement('button')
+    action.className = 'action'
     const stop = document.createElement('button')
-    stop.textContent = '退出'
-    box.append(status, action, stop)
+    iconButton(stop, 'close', '退出')
+    box.append(icon('lines'), status, action, stop)
+    for (const type of ['click', 'pointerdown', 'pointerup', 'keydown', 'keyup']) {
+      box.addEventListener(type, event => event.stopPropagation())
+    }
     shadow.append(box)
     document.body.append(host)
-    const s = session = {scope, host, status, action, used:0, pending:0, seen:new Set()}
+    const s = session = {scope, host, box, label, count, action, used:0, pending:0, seen:new Set()}
     positionBar()
     action.addEventListener('click', event => {
       if (!event.isTrusted || s !== session) return
@@ -146,6 +162,9 @@ function createReadingMode(panels, styles, themeFor, dismissSelection) {
   document.addEventListener('visibilitychange', schedule)
   return {
     start, exit, schedule,
+    refreshTheme() {
+      if (session) session.box.className = 'popup reading ' + themeFor(session.scope.list.querySelector('article') || session.scope.list)
+    },
     get scope() {
       if (path === location.pathname && session?.host.isConnected && session.scope.list.isConnected) {
         return session.scope

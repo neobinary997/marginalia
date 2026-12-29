@@ -1,0 +1,136 @@
+// Shared by the closed shadow roots. The page never supplies icon markup or styles.
+const xReaderUI = (() => {
+  const paths = {
+    translate: 'M2 5h12M8 2v3m3 0c0 5-3 9-9 12m3-9q2 5 6 7m1 6 5-12 5 12m-8-4h6',
+    explain: 'M10 4c.8 6.5 2.5 8.2 9 9-6.5.8-8.2 2.5-9 9-.8-6.5-2.5-8.2-9-9 6.5-.8 8.2-2.5 9-9ZM19 1v6m-3-3h6',
+    lines: 'M3 5h18M3 10h18M3 15h10M3 20h9m4-4 3 3 3-3',
+    more: 'M4 12h.1m7.9 0h.1m7.9 0h.1',
+    chevron: 'm5 9 7 7 7-7',
+    refresh: 'M20 10a8.3 8.3 0 1 0-.6 6M20 4v6h-6',
+    pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
+    play: 'M6 3l14 9-14 9z',
+    close: 'm6 6 12 12M6 18 18 6'
+  }
+
+  function icon(name) {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    const path = document.createElementNS(ns, 'path')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('class', name)
+    svg.setAttribute('aria-hidden', 'true')
+    path.setAttribute('d', paths[name])
+    svg.append(path)
+    return svg
+  }
+
+  function iconButton(button, symbol, label) {
+    button.classList.add('round')
+    button.setAttribute('aria-label', label)
+    button.title = label
+    button.replaceChildren(icon(symbol))
+  }
+
+  // Keep the pointer on the selected line, even when the window edge shifts the bubble.
+  function place(host, box, rect, unit) {
+    const gap = 11
+    const below = innerHeight - rect.bottom - gap - 8
+    const above = rect.top - gap - 8
+    box.style.maxHeight = ''
+    const {width, height} = host.getBoundingClientRect()
+    const flip = height > below && above > below
+    const center = (rect.left + rect.right) / 2
+    const column = unit?.getBoundingClientRect()
+    const preferred = column && column.width >= width
+      ? Math.max(column.left - 10, Math.min(center - width / 2, column.right - width + 10))
+      : center - width / 2
+    const left = Math.max(8, Math.min(preferred, innerWidth - width - 8))
+    const space = Math.max(80, flip ? above : below)
+    if (height > space) box.style.maxHeight = space + 'px'
+    const top = flip ? rect.top - gap - Math.min(height, space) : rect.bottom + gap
+    host.style.left = left + 'px'
+    host.style.top = Math.max(8, Math.min(top, innerHeight - Math.min(height, space) - 8)) + 'px'
+    box.classList.toggle('above', flip)
+    box.style.setProperty('--pointer', Math.max(20, Math.min(width - 20, center - left)) + 'px')
+  }
+
+  const styles = new CSSStyleSheet()
+  styles.replaceSync(`
+    :host { display:block; min-width:0; direction:ltr; text-align:left; }
+    *, *::before, *::after { box-sizing:border-box; }
+    [hidden] { display:none !important; }
+    section, [data-theme=light] {
+      --ink:#151922; --sub:#586577; --blue:#1163c9; --paper:#fff; --soft:#f1f4f8;
+      --tint:#eff5ff; --edge:#14294418; --shadow:#162c481a; --danger:#b42b3e;
+      color-scheme:light;
+    }
+    .dark, [data-theme=dark] {
+      --ink:#f4f6fa; --sub:#b0bdce; --blue:#88bfff; --paper:#202732; --soft:#2b3340;
+      --tint:#1e2e45; --edge:#ffffff1c; --shadow:#0005; --danger:#ff9ba5;
+      color-scheme:dark;
+    }
+    section { font:15px/1.62 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+      color:inherit; letter-spacing:normal; cursor:auto; }
+    svg { display:block; width:16px; height:16px; flex:none; fill:none; stroke:currentColor;
+      stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+    svg.more { stroke-width:3.4; }
+    svg.chevron { width:12px; height:12px; stroke-width:2.2; }
+    [aria-expanded=true] .chevron { transform:rotate(180deg); }
+    button { display:inline-flex; align-items:center; justify-content:center; gap:5px;
+      border:0; background:none; color:var(--sub); font:inherit; font-size:13px; font-weight:500;
+      line-height:1.3; min-height:30px; padding:3px 5px; cursor:pointer; border-radius:9px;
+      white-space:nowrap; }
+    button.round { width:30px; height:30px; padding:0; border-radius:50%; flex:none; }
+    button.primary, button[aria-pressed=true], .note strong, .lines { color:var(--blue); }
+    button:hover:enabled, button[aria-pressed=true] { background:var(--tint); color:var(--blue); }
+    button:focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+    button:disabled { opacity:.68; cursor:progress; }
+    .tools, .extras, .reading, .note header { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; }
+    .inline .tools { margin:3px 0 0 -5px; }
+    .inline .tools .lines { color:inherit; }
+    .inline .result:not(:empty) { margin:9px 0 0; }
+    .result, .note p, .error { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
+    .extras { width:fit-content; max-width:100%; padding:3px 6px; border-radius:12px; background:var(--soft); }
+    .note { color:var(--ink); font-size:14px; line-height:1.65; margin:7px 0 5px;
+      border-radius:13px; background:linear-gradient(115deg,var(--tint),var(--soft)); padding:11px 14px 12px; }
+    .note header { margin-bottom:4px; font-size:12px; }
+    .note strong { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
+    .note small { font-size:12px; color:var(--sub); margin-left:auto; }
+    .note p { margin:0; }
+    .error:not(:empty) { font-size:13px; color:var(--danger); margin:5px 0; }
+    .popup { position:relative; background:var(--paper); color:var(--ink);
+      box-shadow:0 10px 27px var(--shadow),0 2px 7px var(--shadow),0 0 0 1px var(--edge);
+      max-width:calc(100vw - 16px); border-radius:17px; }
+    .selection { max-width:min(350px,calc(100vw - 16px)); }
+    .selection.expanded { width:min(320px,calc(100vw - 16px)); }
+    .selection::before { content:""; position:absolute; width:12px; height:12px; left:var(--pointer);
+      top:-6px; transform:translateX(-50%) rotate(45deg); background:var(--paper);
+      border-top:1px solid var(--edge); border-left:1px solid var(--edge); border-radius:3px 0 0 0; }
+    .selection.above::before { top:auto; bottom:-6px; transform:translateX(-50%) rotate(225deg); }
+    .selection .tools { gap:4px; position:sticky; top:-6px; background:var(--paper); }
+    .selection .tools button:not(.round) { padding:4px 8px; }
+    .selection .tools .round { margin-left:auto; }
+    .selection .body { max-height:inherit; padding:6px 8px; overflow:auto; overscroll-behavior:contain; }
+    .expanded .body { padding:9px 11px 11px; }
+    .selection .output { padding:6px 5px 0; display:flex; align-items:flex-start; gap:4px; }
+    .selection .result { flex:1; min-width:0; padding-top:2px; }
+    .selection .short { font-size:17px; font-weight:600; }
+    .selection .note { background:none; margin:0; padding:4px 0 0; flex:1; min-width:0; }
+    .reading { background:linear-gradient(155deg,var(--paper),var(--soft)); justify-content:center;
+      font-size:13px; font-weight:500; padding:6px 7px 6px 15px; gap:9px; border-radius:26px;
+      font-variant-numeric:tabular-nums; user-select:none; }
+    .reading .lines { width:18px; height:18px; }
+    .reading small { margin-left:8px; font-size:12px; color:var(--sub); }
+    .reading button.action { border-radius:20px; background:linear-gradient(#217efa,#0761d8); color:white; }
+    .reading button.action:not(.round) { padding:4px 12px; }
+    .reading button.action:hover { filter:brightness(1.08); }
+    .reading .action svg { fill:currentColor; stroke:none; }
+    @media (prefers-reduced-motion:no-preference) {
+      button { transition:background-color .14s,color .14s; }
+      .popup,.note,.extras { animation:appear .14s ease-out; }
+      @keyframes appear { from { opacity:0; translate:0 2px; } }
+    }
+    @media (forced-colors:active) { .popup, .extras, .note { outline:1px solid CanvasText; } }
+  `)
+  return {styles, icon, iconButton, place}
+})()

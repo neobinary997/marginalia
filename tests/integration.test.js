@@ -10,6 +10,10 @@ const read = path => readFileSync(asset(path),'utf8')
 test('安装入口引用的文件均存在，内容脚本只匹配 X 和 Twitter', () => {
   const manifest = JSON.parse(read('manifest.json'))
   assert.equal(manifest.action.default_popup, 'options.html')
+  assert.deepEqual(manifest.action.default_icon, manifest.icons)
+  const popup = new JSDOM(read(manifest.action.default_popup))
+  assert.equal(popup.window.document.querySelector('header img').getAttribute('src'), manifest.icons['128'])
+  popup.window.close()
   assert.equal(manifest.options_page, undefined)
   for (const file of [manifest.background.service_worker,manifest.action.default_popup,
     ...manifest.content_scripts.flatMap(entry => entry.js), ...Object.values(manifest.icons ?? {})]) {
@@ -25,6 +29,9 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
   const url = 'chrome-extension://demo/options.html'
   const dom = new JSDOM(read('options.html'),{url})
   const doc = dom.window.document
+  const systemDark = new dom.window.EventTarget()
+  systemDark.matches = true
+  dom.window.matchMedia = () => systemDark
   const originalFetch = globalThis.fetch
   t.after(() => {
     dom.window.close()
@@ -33,7 +40,9 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
     delete globalThis.document
   })
   let listener
-  let config
+  let storageListener
+  const storage = {}
+  const notifications = []
   let granted = false
   let trusted = false
   let cleared = false
@@ -47,17 +56,27 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
       getURL: () => url, id:'demo', onMessage:{addListener(fn){ listener=fn }},
       sendMessage: msg => send(msg,url)
     },
-    storage: {local:{
-      async setAccessLevel({accessLevel}){trusted = accessLevel==='TRUSTED_CONTEXTS'},
-      async get(){return {config}},
-      async set(data){config=data.config}
-    }},
+    storage: {
+      onChanged: {addListener(fn){storageListener=fn}},
+      local:{
+        async setAccessLevel({accessLevel}){trusted = accessLevel==='TRUSTED_CONTEXTS'},
+        async get(key){return {[key]:storage[key]}},
+        async set(data){
+          Object.assign(storage,data)
+          const changes = Object.fromEntries(Object.entries(data).map(([key,newValue]) => [key,{newValue}]))
+          storageListener(changes,'local')
+        }
+      }
+    },
     action: {async openPopup({windowId}){assert.equal(windowId,7)}},
     permissions: {
       async request({origins}){assert.deepEqual(origins,['https://api.example.com/*']);return granted},
       async contains(){return granted}
     },
-    tabs:{async query(){return [{id:5}]},async sendMessage(id,msg){cleared=id===5 && msg.type==='cleared'}}
+    tabs:{async query(){return [{id:5}]},async sendMessage(id,msg){
+      notifications.push(msg)
+      cleared=id===5 && msg.type==='cleared'
+    }}
   }
   globalThis.fetch = async (address, options) => {
     calls.push({address:String(address),...options})
@@ -69,6 +88,17 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
   await import('../extension/options.js')
   assert.ok(trusted)
   assert.equal(doc.querySelector('#state').textContent,'待配置')
+  assert.equal(doc.querySelector('#appearance [aria-pressed="true"]').dataset.appearance,'auto')
+  assert.equal(doc.documentElement.dataset.appearance,'dark')
+  systemDark.matches = false
+  systemDark.dispatchEvent(new dom.window.Event('change'))
+  assert.equal(doc.documentElement.dataset.appearance,'light')
+  assert.deepEqual(await send({type:'appearance'}),{ok:true,appearance:'auto'})
+  const help = doc.querySelector('#help')
+  help.click()
+  assert.equal(doc.querySelector('#addressHint').hidden,false)
+  help.click()
+  assert.equal(doc.querySelector('#addressHint').hidden,true)
   assert.deepEqual(await send({type:'count'},url),{ok:true,count:0})
   assert.equal((await send({type:'count'})).ok,false)
   assert.deepEqual(await send({type:'settings'}),{ok:true})
@@ -92,12 +122,27 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
   assert.equal(doc.querySelector('#apiKey').type,'text')
   assert.match(await submit('.primary'),/请允许/)
   assert.equal(doc.querySelector('#apiKey').type,'password')
-  assert.equal(config,undefined)
+  assert.equal(storage.config,undefined)
   granted = true
   assert.match(await submit('#test'),/连接成功/)
-  assert.equal(config,undefined)
+  assert.equal(storage.config,undefined)
+  assert.equal(doc.querySelector('#settings button[type="submit"]').className,'primary')
   assert.match(await submit('.primary'),/已保存/)
   assert.equal(doc.querySelector('#state').textContent,'已保存')
+  const {config} = storage
+  doc.querySelector('[data-appearance="dark"]').click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(doc.documentElement.dataset.appearance,'dark')
+  assert.deepEqual(storage,{config,appearance:'dark'})
+  assert.deepEqual(notifications,[{type:'appearance',appearance:'dark'}])
+  assert.deepEqual(await send({type:'appearance'}),{ok:true,appearance:'dark'})
+  assert.equal(doc.querySelector('#state').textContent,'已保存')
+  for (const appearance of ['light','auto']) {
+    doc.querySelector(`#appearance [data-appearance="${appearance}"]`).click()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(storage,{config,appearance})
+    assert.equal(doc.documentElement.dataset.appearance,'light')
+  }
   const item = {kind:'post', id:'32', text:'A post'}
   assert.equal((await send({type:'read',item})).value,undefined)
   assert.equal(calls.length,1)

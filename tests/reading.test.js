@@ -40,6 +40,7 @@ function fixture(t, html, {path = '/user/status/1', cache = new Map(), translate
   }
   const calls = []
   window.chrome = {runtime: {onMessage: {addListener() {}}, async sendMessage({type, item}) {
+    if (type === 'appearance') return {ok:true, appearance:'auto'}
     calls.push({type, item})
     if (type === 'read') return {ok: true, value: cache.get(item.id)}
     if (type === 'translate') {
@@ -53,7 +54,8 @@ function fixture(t, html, {path = '/user/status/1', cache = new Map(), translate
   // jsdom 的 click() 只能生成非受信事件，模拟用户点击时保留真实的按钮和事件处理流程。
   window.eval(scripts.join('\n;').replaceAll('event.isTrusted', 'true'))
   const buttons = label => [...doc.querySelectorAll('x-reader-ui')].flatMap(host =>
-    [...shadows.get(host).querySelectorAll('button')].filter(button => button.textContent === label))
+    [...shadows.get(host).querySelectorAll('button')].filter(button =>
+      !button.closest('[hidden]') && (button.getAttribute('aria-label') || button.textContent) === label))
   const click = label => {
     const matches = buttons(label)
     assert.equal(matches.length, 1, label)
