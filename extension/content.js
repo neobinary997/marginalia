@@ -1,5 +1,12 @@
 (() => {
-  const {units, article, describe, contextFor, selection} = xReader
+  const onX = /^https:\/\/(www\.)?(x|twitter)\.com\//.test(location.href)
+  // A dynamic registration and immediate activation can meet on a loading tab.
+  if (globalThis.readerActive === true || (onX && typeof createReadingMode !== 'function')) return
+  const {units, article, describe, contextFor, selection} = onX ? xReader : {selection: webSelection}
+  const controller = new AbortController()
+  const {signal} = controller
+  let enabled = onX
+  globalThis.readerActive = true
   const {styles, icon, iconButton, place} = xReaderUI
   const panels = new Map()
   let floating
@@ -7,7 +14,7 @@
   let appearance = 'auto'
   let openedMenu
 
-  const reading = createReadingMode(panels, themeFor, dismiss)
+  const reading = onX ? createReadingMode(panels, themeFor, dismiss) : null
 
   async function send(message) {
     let response
@@ -204,7 +211,7 @@
         const current = showingNote ? explanation : {value, busy}
         refresh.hidden = current.busy
         iconButton(refresh, 'refresh', (current.value ? '重新' : '重试') + (showingNote ? '解读' : '翻译'))
-        place(host, box, rect, anchor.closest(units))
+        place(host, box, rect, onX ? anchor.closest(units) : null)
         return
       }
       const partial = node.querySelector('button, [data-testid="tweet-text-show-more-link"]')
@@ -252,7 +259,7 @@
 
     function refreshTheme() {
       // Inline typography must still contrast with X if a floating theme is forced.
-      const color = getComputedStyle(anchor.closest(units) || anchor).color
+      const color = getComputedStyle((onX && anchor.closest(units)) || anchor).color
       const pageTheme = themeFromColor(color)
       const theme = appearance === 'auto' ? pageTheme : appearance
       if (node) host.style.color = color
@@ -338,12 +345,14 @@
     }
     if ((dirty.size || removed) && !scanTimer) scanTimer = setTimeout(flush, 55)
   })
-  observer.observe(document.body, {
-    subtree: true, childList: true, characterData: true, attributes: true,
-    attributeFilter: ['data-href', 'href', 'lang', 'data-testid']
-  })
-  collect(document)
-  flush()
+  if (onX) {
+    observer.observe(document.body, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ['data-href', 'href', 'lang', 'data-testid']
+    })
+    collect(document)
+    flush()
+  }
 
   function dismiss() {
     floating?.host.remove()
@@ -365,20 +374,21 @@
   function updateThemes() {
     for (const current of panels.values()) current.refreshTheme()
     floating?.refreshTheme()
-    reading.refreshTheme()
+    reading?.refreshTheme()
   }
   const themeObserver = new MutationObserver(updateThemes)
   for (const el of [document.documentElement, document.body]) {
     themeObserver.observe(el, {attributes:true, attributeFilter:['style','class','data-theme']})
   }
-  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', updateThemes)
+  window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', updateThemes, {signal})
 
   function showSelection() {
+    if (!enabled || signal.aborted) return
     const selected = getSelection()
     const text = selected?.toString().trim()
     if (!text || !selected.rangeCount || selected.isCollapsed) return
     const range = selected.getRangeAt(0)
-    const item = selection(range, text, reading.scope)
+    const item = selection(range, text, reading?.scope)
     if (!item) return
     dismiss()
     const start = range.startContainer
@@ -387,17 +397,17 @@
   document.addEventListener('pointerdown', e => {
     if (openedMenu && e.target !== openedMenu.host) openedMenu.close()
     if (e.target !== floating?.host) dismiss()
-  }, true)
+  }, {capture: true, signal})
   document.addEventListener('pointerup', e => {
     // A selection can survive a click on any of our closed shadow roots.
     if (e.button === 0 && e.target.localName !== 'x-reader-ui') requestAnimationFrame(showSelection)
-  }, true)
+  }, {capture: true, signal})
   document.addEventListener('keyup', e => {
     if (e.key === 'Escape') dismiss()
     else if (e.key === 'Shift') showSelection()
-  })
-  window.addEventListener('scroll', dismiss, {passive: true})
-  window.addEventListener('resize', dismiss)
+  }, {signal})
+  window.addEventListener('scroll', dismiss, {passive: true, signal})
+  window.addEventListener('resize', dismiss, {signal})
   let appearanceUpdated = false
   function setAppearance(value) {
     const next = value === 'light' || value === 'dark' ? value : 'auto'
@@ -405,21 +415,33 @@
     appearance = next
     updateThemes()
   }
-  chrome.runtime.onMessage.addListener(message => {
+  function disableWeb() {
+    if (onX || signal.aborted) return
+    controller.abort()
+    themeObserver.disconnect()
+    chrome.runtime.onMessage.removeListener(receive)
+    dismiss()
+    globalThis.readerActive = false
+  }
+  function receive(message) {
+    if (message.type === 'disableWeb') return disableWeb()
     if (message.type === 'appearance') {
       appearanceUpdated = true
       return setAppearance(message.appearance)
     }
     if (message.type !== 'cleared') return
     openedMenu?.close()
-    reading.exit()
+    reading?.exit()
     dismiss()
+    if (!onX) return
     for (const current of panels.values()) current.host.remove()
     panels.clear()
     collect(document)
     flush()
-  })
+  }
+  chrome.runtime.onMessage.addListener(receive)
   send({type:'appearance'}).then(response => {
+    enabled = true
     if (!appearanceUpdated) setAppearance(response.appearance)
-  }).catch(() => {}) // Fall back to page colors if the extension was reloaded.
+  }).catch(disableWeb)
 })()

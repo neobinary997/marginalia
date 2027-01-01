@@ -1,7 +1,13 @@
 import { permissionFor, generateText } from './api.js'
 import { cache, createService } from './cache.js'
+import { allowed, siteOf, siteSettings, syncSites } from './sites.js'
 
 const locked = chrome.storage.local.setAccessLevel({accessLevel: 'TRUSTED_CONTEXTS'})
+
+chrome.runtime.onInstalled.addListener(() => syncSites())
+chrome.permissions.onRemoved.addListener(({origins}) => {
+  if (origins?.length) return syncSites()
+})
 
 const appearanceOf = value => value === 'light' || value === 'dark' ? value : 'auto'
 
@@ -34,6 +40,7 @@ async function handle(message, sender) {
   await locked
   if (sender.id !== chrome.runtime.id) throw new Error('未知请求来源。')
   if (sender.url === chrome.runtime.getURL('options.html')) {
+    if (message.type === 'sites' || message.type === 'setSites') return siteSettings(message)
     if (message.type === 'count') return {count: await cache.count()}
     if (message.type === 'test') {
       await callModel(message.config, {text: 'Hello, world!'})
@@ -45,7 +52,11 @@ async function handle(message, sender) {
       return {}
     }
   }
-  if (!/^https:\/\/(www\.)?(x|twitter)\.com\//.test(sender.url)) throw new Error('不支持此页面。')
+  const site = siteOf(sender.url)
+  const web = site.kind === 'web'
+  if (site.kind === 'unsupported' || (web && (sender.frameId !== 0 || !await allowed(site.hostname)))) {
+    throw new Error('此页面未启用网页划词。')
+  }
   if (message.type === 'appearance') {
     const {appearance} = await chrome.storage.local.get('appearance')
     return {appearance: appearanceOf(appearance)}
@@ -59,6 +70,19 @@ async function handle(message, sender) {
     return {}
   }
   const {kind, id, text, context} = message.item ?? {}
+  if (web) {
+    if (kind !== 'selection' || typeof text !== 'string' || !text.trim() ||
+        !['translate', 'explain'].includes(message.type)) throw new Error('仅支持网页划词。')
+    // Derive identity from Chrome, never from a page. Only the selected text
+    // and bounded paragraph context reach the model, never the page URL.
+    const url = new URL(sender.url)
+    const nearby = {}
+    if (typeof context?.before === 'string') nearby.before = context.before.slice(-450)
+    if (typeof context?.after === 'string') nearby.after = context.after.slice(0, 450)
+    const item = {kind, id:'web:' + url.origin + url.pathname, text, context:nearby}
+    if (message.type === 'explain') item.task = 'explain'
+    return service.request(item, message.force)
+  }
   if (!text?.trim() || !id) throw new Error('未找到可处理的文字。')
   const item = {kind, id, text, context}
   if (message.type === 'read') return {value: await service.read(item)}

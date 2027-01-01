@@ -77,6 +77,9 @@ const xReader = (() => {
       return ''
     }
     if (index <= posts.indexOf(focused)) return ''
+    // Apply the same recommendation boundary to manual actions and selections.
+    const list = focused.closest(row)?.parentElement
+    if (list && !discussionPosts({id:thread, list}).has(root.querySelector(tweet))) return ''
     const parent = chainParent(root, focused.closest('li')?.parentElement, focused)
     if (parent) return parent
     const handle = postPath(focused).split('/')[1]

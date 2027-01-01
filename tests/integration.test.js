@@ -7,7 +7,7 @@ import 'fake-indexeddb/auto'
 const asset = path => new URL('../extension/' + path, import.meta.url)
 const read = path => readFileSync(asset(path),'utf8')
 
-test('安装入口引用的文件均存在，内容脚本只匹配 X 和 Twitter', () => {
+test('安装入口引用的文件均存在，静态内容脚本只匹配 X 和 Twitter', () => {
   const manifest = JSON.parse(read('manifest.json'))
   assert.equal(manifest.action.default_popup, 'options.html')
   assert.deepEqual(manifest.action.default_icon, manifest.icons)
@@ -22,7 +22,8 @@ test('安装入口引用的文件均存在，内容脚本只匹配 X 和 Twitter
   for (const rule of manifest.content_scripts.flatMap(entry => entry.matches)) {
     assert.match(rule,/^https:\/\/(www\.)?(x|twitter)\.com\/\*$/)
   }
-  assert.deepEqual(manifest.permissions,['storage'])
+  assert.deepEqual(manifest.permissions,['storage','scripting','activeTab'])
+  assert.deepEqual(manifest.optional_host_permissions,['https://*/*','http://*/*'])
 })
 
 test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和错误处理',async t => {
@@ -53,7 +54,7 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
   globalThis.document = doc
   globalThis.chrome = {
     runtime: {
-      getURL: () => url, id:'demo', onMessage:{addListener(fn){ listener=fn }},
+      onInstalled: {addListener() {}}, getURL: () => url, id:'demo', onMessage:{addListener(fn){ listener=fn }},
       sendMessage: msg => send(msg,url)
     },
     storage: {
@@ -70,6 +71,7 @@ test('使用模拟 Chrome 和模型串联设置弹窗、后台消息、缓存和
     },
     action: {async openPopup({windowId}){assert.equal(windowId,7)}},
     permissions: {
+      onRemoved: {addListener() {}},
       async request({origins}){assert.deepEqual(origins,['https://api.example.com/*']);return granted},
       async contains(){return granted}
     },

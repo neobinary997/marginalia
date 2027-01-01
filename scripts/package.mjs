@@ -14,6 +14,8 @@ const files = new Set([
   'manifest.json',
   'api.js',
   'cache.js',
+  'sites.js',
+  'web.js',
   'options.js',
   'options.css',
   manifest.background.service_worker,

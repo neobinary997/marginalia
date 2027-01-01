@@ -1,5 +1,5 @@
 // Shared by the closed shadow roots. The page never supplies icon markup or styles.
-const xReaderUI = (() => {
+globalThis.xReaderUI = (() => {
   const paths = {
     translate: 'M2 5h12M8 2v3m3 0c0 5-3 9-9 12m3-9q2 5 6 7m1 6 5-12 5 12m-8-4h6',
     explain: 'M10 4c.8 6.5 2.5 8.2 9 9-6.5.8-8.2 2.5-9 9-.8-6.5-2.5-8.2-9-9 6.5-.8 8.2-2.5 9-9ZM19 1v6m-3-3h6',

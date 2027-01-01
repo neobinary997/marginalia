@@ -90,3 +90,15 @@ test('自动恢复、节点复用、异步过期响应和动态新增都只读�
   assert.equal(shadows.get(doc.querySelector('x-reader-ui')).querySelector('.result').textContent,'')
   assert.ok(calls.length>=3 && calls.every(type=>type==='read'))
 })
+
+test('主帖仍在页面时，推荐区的手动翻译和划词也不带入讨论上文', t => {
+  const {reader,nodes,doc} = fixture(t,'<ul>' + modern(1,'Topic') + modern(2,'Reply') +
+    '<li><h2>Recommended</h2></li>' + modern(3,'Other') + '</ul>', '/user/status/1')
+  const [topic,reply,other] = nodes()
+  const scope = reader.discussion(topic)
+  assert.equal(reader.contextFor(reply).parent,'Topic')
+  assert.deepEqual({...reader.contextFor(other)}, {})
+  const range = doc.createRange()
+  range.selectNodeContents(other)
+  assert.deepEqual({...reader.selection(range,'Other',scope).context}, {})
+})

@@ -16,9 +16,74 @@ const help = document.querySelector('#help')
 const hint = document.querySelector('#addressHint')
 const appearance = document.querySelector('#appearance')
 const appearanceStatus = document.querySelector('#appearanceStatus')
+const sites = document.querySelector('#sites')
+const webToggle = document.querySelector('#webToggle')
+const siteToggle = document.querySelector('#siteToggle')
+const currentSite = document.querySelector('#currentSite')
+const siteNote = document.querySelector('#siteNote')
+const blockedSites = document.querySelector('#blockedSites')
+const blockedList = document.querySelector('#blockedList')
+const sitesStatus = document.querySelector('#sitesStatus')
 const systemDark = document.defaultView.matchMedia?.('(prefers-color-scheme: dark)')
 let selectedAppearance = 'auto'
 let keyOrigin
+let siteSettings
+
+function setSwitch(button, checked) {
+  button.setAttribute('aria-checked', String(checked))
+  button.title = checked ? '已开启，点击关闭' : '已关闭，点击开启'
+}
+
+function renderSites(settings) {
+  siteSettings = settings
+  const {enabled, blocked, hostname, kind} = settings
+  setSwitch(webToggle, enabled)
+  currentSite.hidden = kind !== 'web' || !enabled
+  document.querySelector('#hostname').textContent = hostname
+  siteToggle.setAttribute('aria-label', '在 ' + hostname + ' 使用划词')
+  setSwitch(siteToggle, enabled && !blocked.includes(hostname))
+  siteNote.hidden = kind === 'web'
+  siteNote.textContent = kind === 'x' ? 'X 和 Twitter 始终使用专属功能。' : '当前页面不支持划词。'
+  blockedSites.hidden = !blocked.length
+  document.querySelector('#blockedCount').textContent = String(blocked.length)
+  blockedList.replaceChildren()
+  for (const host of blocked) {
+    const row = document.createElement('li')
+    const label = document.createElement('span')
+    label.textContent = host
+    const restore = document.createElement('button')
+    restore.type = 'button'
+    restore.textContent = '恢复'
+    restore.setAttribute('aria-label', '恢复 ' + host)
+    restore.addEventListener('click', () => updateSites({hostname: host, blocked: false}))
+    row.append(label, restore)
+    blockedList.append(row)
+  }
+}
+
+async function updateSites(change) {
+  sites.disabled = true
+  show(sitesStatus, '')
+  try {
+    if (change?.enabled) {
+      const granted = await chrome.permissions.request({origins: ['https://*/*', 'http://*/*']})
+      if (!granted) throw new Error('未授权网站访问，网页划词保持关闭。')
+    }
+    const result = await chrome.runtime.sendMessage(change ? {type: 'setSites', ...change} : {type: 'sites'})
+    if (!result?.ok) throw new Error(result?.error || '无法读取网页划词设置。')
+    renderSites(result)
+  } catch (error) {
+    show(sitesStatus, error.message || '网页划词设置失败，请重试。', 'error')
+  } finally {
+    sites.disabled = !siteSettings
+  }
+}
+
+webToggle.addEventListener('click', () => updateSites({enabled: !siteSettings.enabled}))
+siteToggle.addEventListener('click', () => {
+  const {hostname, blocked} = siteSettings
+  updateSites({hostname, blocked: !blocked.includes(hostname)})
+})
 
 help.addEventListener('click', () => {
   hint.hidden = !hint.hidden
@@ -192,3 +257,4 @@ dialog.addEventListener('close', async () => {
 load()
 loadAppearance()
 loadCount()
+updateSites()

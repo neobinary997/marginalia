@@ -16,7 +16,7 @@ test('安装包只包含运行文件，重复打包替换旧内容，缺失资�
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', source), 'utf8'))
   const archive = join(root, 'dist', 'marginalia-x-' + manifest.version + '.zip')
   const expected = [
-    'manifest.json', 'api.js', 'cache.js', 'options.js', 'options.css',
+    'manifest.json', 'api.js', 'cache.js', 'sites.js', 'web.js', 'options.js', 'options.css',
     manifest.background.service_worker, manifest.action.default_popup,
     ...manifest.content_scripts.flatMap(entry => entry.js),
     ...Object.values(manifest.icons)
