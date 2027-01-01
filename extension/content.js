@@ -10,7 +10,8 @@
   const {styles, icon, iconButton, place} = xReaderUI
   const panels = new Map()
   let floating
-  let pinned
+  // Insertion order tracks the stacking order of pinned windows.
+  const pinned = new Map()
   let scanTimer
   let appearance = 'auto'
   let openedMenu
@@ -187,16 +188,17 @@
       box.append(body)
       keepPosition = xReaderUI.movable(host, box, bar)
       const pin = button(bar, () => {
-        const fixing = pinned?.host !== host
+        const fixing = !pinned.has(host)
         if (fixing) {
-          dismissPinned()
-          pinned = floating
+          pinned.set(host, floating)
           floating = undefined
+          stackPinned()
           keepPosition()
         } else {
           dismiss()
-          floating = pinned
-          pinned = undefined
+          floating = pinned.get(host)
+          pinned.delete(host)
+          host.style.zIndex = '2147483647'
         }
         pin.setAttribute('aria-pressed', String(fixing))
         pin.title = fixing ? '取消固定' : '固定浮窗'
@@ -207,14 +209,14 @@
       pin.setAttribute('aria-pressed', 'false')
       iconButton(button(bar, closePopup), 'close', '关闭')
       box.addEventListener('keyup', event => {
-        if (event.key === 'Escape') closePopup()
+        if (event.key === 'Escape') escapePopup()
       })
     } else {
       box.append(result, bar, extras, error, note)
     }
 
     function closePopup() {
-      if (pinned?.host === host) dismissPinned()
+      if (pinned.has(host)) dismissPinned(host)
       else if (floating?.host === host) dismiss()
     }
 
@@ -241,7 +243,8 @@
         refresh.hidden = current.busy
         iconButton(refresh, 'refresh', (current.value ? '重新' : '重试') + (showingNote ? '解读' : '翻译'))
         if (box.classList.contains('detached')) keepPosition()
-        else place(host, box, rect, onX ? anchor.closest(units) : null, pinned?.host.getBoundingClientRect())
+        else place(host, box, rect, onX ? anchor.closest(units) : null,
+          Array.from(pinned.keys(), other => other.getBoundingClientRect()))
         return
       }
       const partial = node.querySelector('button, [data-testid="tweet-text-show-more-link"]')
@@ -388,9 +391,26 @@
     floating = undefined
   }
 
-  function dismissPinned() {
-    pinned?.host.remove()
-    pinned = undefined
+  function stackPinned() {
+    // Do not reparent the host: doing so loses focus and pointer capture.
+    let z = 2147483647 - pinned.size
+    for (const host of pinned.keys()) host.style.zIndex = String(z++)
+  }
+
+  function dismissPinned(host) {
+    pinned.delete(host)
+    host.remove()
+  }
+
+  function escapePopup() {
+    if (floating) dismiss()
+    else if (pinned.size) dismissPinned([...pinned.keys()].at(-1))
+  }
+
+  function dismissAll() {
+    dismiss()
+    for (const host of pinned.keys()) host.remove()
+    pinned.clear()
   }
 
   // X's chosen theme can differ from the OS theme used by the toolbar.
@@ -408,7 +428,7 @@
   function updateThemes() {
     for (const current of panels.values()) current.refreshTheme()
     floating?.refreshTheme()
-    pinned?.refreshTheme()
+    for (const popup of pinned.values()) popup.refreshTheme()
     reading?.refreshTheme()
   }
   const themeObserver = new MutationObserver(updateThemes)
@@ -432,19 +452,25 @@
   document.addEventListener('pointerdown', e => {
     if (openedMenu && e.target !== openedMenu.host) openedMenu.close()
     if (e.target !== floating?.host) dismiss()
+    const popup = pinned.get(e.target)
+    if (popup && pinned.size > 1) {
+      pinned.delete(e.target)
+      pinned.set(e.target, popup)
+      stackPinned()
+    }
   }, {capture: true, signal})
   document.addEventListener('pointerup', e => {
     // A selection can survive a click on any of our closed shadow roots.
     if (e.button === 0 && e.target.localName !== 'x-reader-ui') requestAnimationFrame(showSelection)
   }, {capture: true, signal})
   document.addEventListener('keyup', e => {
-    if (e.key === 'Escape') floating ? dismiss() : dismissPinned()
+    if (e.key === 'Escape') escapePopup()
     else if (e.key === 'Shift') showSelection()
   }, {signal})
   window.addEventListener('scroll', dismiss, {passive: true, signal})
   window.addEventListener('resize', () => {
     dismiss()
-    pinned?.keepPosition()
+    for (const popup of pinned.values()) popup.keepPosition()
   }, {signal})
   let appearanceUpdated = false
   function setAppearance(value) {
@@ -458,8 +484,7 @@
     controller.abort()
     themeObserver.disconnect()
     chrome.runtime.onMessage.removeListener(receive)
-    dismiss()
-    dismissPinned()
+    dismissAll()
     globalThis.readerActive = false
   }
   function receive(message) {
@@ -471,8 +496,7 @@
     if (message.type !== 'cleared') return
     openedMenu?.close()
     reading?.exit()
-    dismiss()
-    dismissPinned()
+    dismissAll()
     if (!onX) return
     for (const current of panels.values()) current.host.remove()
     panels.clear()

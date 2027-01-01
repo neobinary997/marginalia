@@ -152,7 +152,7 @@ test('划词解读只发送选中内容和相关语境，收起后可重新展�
   assert.equal(doc.querySelector('body > x-reader-ui'), null)
 })
 
-test('X 上固定划词结果后可操作帖内翻译，再固定新选区只保留一个固定浮窗', async t => {
+test('X 上操作帖内翻译和固定第二个划词结果时，旧浮窗仍独立保留', async t => {
   const page = fixture(t, post(1, 'The agent can call tools.'), () => ({ok:true,value:'智能体'}))
   const {doc,window} = page
   const select = (start, end) => {
@@ -178,9 +178,16 @@ test('X 上固定划词结果后可操作帖内翻译，再固定新选区只保
   const second = select(19,24)
   assert.notEqual(second,first)
   page.panel(second).click('固定浮窗')
+  assert.ok(first.isConnected && second.isConnected)
+  assert.equal(doc.querySelectorAll('body > x-reader-ui').length,2)
+  page.notify({type:'appearance', appearance:'dark'})
+  for (const host of [first,second]) assert.ok(page.panel(host).contains('.selection[data-theme=dark]'))
+  page.panel(first).click('关闭')
   assert.ok(!first.isConnected && second.isConnected)
-  assert.equal(doc.querySelectorAll('body > x-reader-ui').length,1)
-  assert.deepEqual(page.requests().map(call=>call.type), ['explain','translate'])
+  page.panel(second).click('翻译')
+  await delay(0)
+  assert.equal(page.requests().at(-1).item.text,'tools')
+  assert.deepEqual(page.requests().map(call=>call.type), ['explain','translate','translate'])
 })
 
 test('原文被替换后，旧请求的解读不会显示在新内容下', async t => {

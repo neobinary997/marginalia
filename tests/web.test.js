@@ -211,3 +211,80 @@ test('拖动工具栏后切换任务和异步结果保持位置，浮窗不越�
   window.dispatchEvent(new window.Event('resize'))
   assert.deepEqual(position(), [252, 292])
 })
+
+test('同一选区连续固定三个结果，新浮窗避让已固定的窗口，单独关闭或取消固定互不影响', async t => {
+  const page = fixture(t, '<p>Agent</p>')
+  const {window, doc} = page
+  window.Range.prototype.getBoundingClientRect = () => new window.DOMRect(400, 350, 100, 20)
+  await page.inject()
+  const pinned = []
+  for (const action of ['翻译', '帮我理解', '翻译']) {
+    page.select('p')
+    const current = page.popup()
+    page.click(action)
+    await new Promise(resolve => setImmediate(resolve))
+    const rect = current.host.getBoundingClientRect()
+    for (const previous of pinned) {
+      const other = previous.host.getBoundingClientRect()
+      assert.ok(rect.right <= other.left || rect.left >= other.right ||
+        rect.bottom <= other.top || rect.top >= other.bottom, '新浮窗遮挡了已固定的结果')
+    }
+    current.querySelector('[aria-label="固定浮窗"]').click()
+    pinned.push(current)
+  }
+  const [first, second, third] = pinned
+  assert.equal(doc.querySelectorAll('x-reader-ui').length, 3)
+  assert.equal(first.querySelector('.result').textContent, '译文')
+  assert.equal(second.querySelector('.note p').textContent, '解释')
+  assert.equal(third.querySelector('.result').textContent, '译文')
+  second.querySelector('[aria-label="关闭"]').click()
+  assert.ok(!second.host.isConnected)
+  first.querySelector('[aria-label="取消固定"]').click()
+  assert.ok(first.host.isConnected)
+  window.dispatchEvent(new window.Event('scroll'))
+  assert.ok(!first.host.isConnected)
+  assert.ok(third.host.isConnected)
+  assert.ok(third.querySelector('[aria-pressed="true"][aria-label="取消固定"]'))
+})
+
+test('Esc 先关闭临时浮窗，再按最近操作顺序逐个关闭固定浮窗', async t => {
+  const page = fixture(t, '<p><b>First</b> <i>Second</i> <u>Third</u></p>')
+  const {window, doc} = page
+  await page.inject()
+  page.select('b')
+  const first = page.popup()
+  page.click('固定浮窗')
+  page.select('i')
+  const second = page.popup()
+  page.click('固定浮窗')
+  first.querySelector('.body').dispatchEvent(new window.MouseEvent('pointerdown', {
+    bubbles:true, composed:true, button:0
+  }))
+  assert.ok(Number(first.host.style.zIndex) > Number(second.host.style.zIndex))
+  page.select('u')
+  const temporary = page.popup()
+  const escape = () => doc.dispatchEvent(new window.KeyboardEvent('keyup', {key:'Escape'}))
+  escape()
+  assert.ok(!temporary.host.isConnected)
+  assert.ok(first.host.isConnected && second.host.isConnected)
+  escape()
+  assert.ok(!first.host.isConnected)
+  assert.ok(second.host.isConnected)
+  escape()
+  assert.ok(!second.host.isConnected)
+})
+
+test('清空缓存或停用网页划词时移除全部固定和临时浮窗', async t => {
+  const page = fixture(t, '<p>Agent</p>')
+  await page.inject()
+  for (const type of ['cleared', 'disableWeb']) {
+    for (let i = 0; i < 2; i++) {
+      page.select('p')
+      page.click('固定浮窗')
+    }
+    page.select('p')
+    assert.equal(page.doc.querySelectorAll('x-reader-ui').length, 3)
+    page.notify(type)
+    assert.equal(page.doc.querySelectorAll('x-reader-ui').length, 0)
+  }
+})

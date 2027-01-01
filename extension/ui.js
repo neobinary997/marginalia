@@ -34,7 +34,7 @@ globalThis.xReaderUI = (() => {
   }
 
   // Keep the pointer on the selected line, even when the window edge shifts the bubble.
-  function place(host, box, rect, unit, avoid) {
+  function place(host, box, rect, unit, occupied) {
     const gap = 11
     const below = innerHeight - rect.bottom - gap - 8
     const above = rect.top - gap - 8
@@ -46,21 +46,34 @@ globalThis.xReaderUI = (() => {
     const preferred = column && column.width >= width
       ? Math.max(column.left - 10, Math.min(center - width / 2, column.right - width + 10))
       : center - width / 2
-    const left = Math.max(8, Math.min(preferred, innerWidth - width - 8))
+    const x = Math.max(8, Math.min(preferred, innerWidth - width - 8))
     const space = Math.max(80, flip ? above : below)
     if (height > space) box.style.maxHeight = space + 'px'
-    const top = flip ? rect.top - gap - Math.min(height, space) : rect.bottom + gap
-    host.style.left = left + 'px'
-    let y = Math.max(8, Math.min(top, innerHeight - Math.min(height, space) - 8))
-    // Try the opposite side of the selection when comparing with a pinned result.
-    if (avoid && left < avoid.right && left + width > avoid.left &&
-        y < avoid.bottom && y + height > avoid.top) {
-      const other = flip ? rect.bottom + gap : rect.top - gap - height
-      if (other >= 8 && other + height <= innerHeight - 8 &&
-          (other + height <= avoid.top || other >= avoid.bottom)) y = other
+    const h = Math.min(height, space)
+    const aboveY = rect.top - gap - h
+    const belowY = rect.bottom + gap
+    const y = Math.max(8, Math.min(flip ? aboveY : belowY, innerHeight - h - 8))
+    // Prefer the selected line, then nearby free space along pinned edges.
+    // If the viewport is full, keep the new window on top and draggable.
+    const fits = ([left, top]) => left >= 8 && top >= 8 &&
+      left + width <= innerWidth - 8 && top + h <= innerHeight - 8 &&
+      (top + h <= rect.top || top >= rect.bottom || left + width <= rect.left || left >= rect.right) &&
+      occupied.every(r => left + width + 8 <= r.left || left >= r.right + 8 ||
+        top + h + 8 <= r.top || top >= r.bottom + 8)
+    let position = [x, y]
+    if (occupied.length && !fits(position)) {
+      const candidates = [[x, flip ? belowY : aboveY]]
+      for (const r of occupied) {
+        candidates.push([x, r.bottom + 8], [x, r.top - h - 8], [r.right + 8, y], [r.left - width - 8, y])
+      }
+      const distance = ([a,b]) => Math.abs(a - x) + Math.abs(b - y)
+      position = candidates.sort((a,b) => distance(a) - distance(b)).find(fits) || position
     }
-    host.style.top = y + 'px'
-    box.classList.toggle('above', y < rect.top)
+    const [left, top] = position
+    host.style.left = left + 'px'
+    host.style.top = top + 'px'
+    box.classList.toggle('offset', left !== x || (top !== aboveY && top !== belowY))
+    box.classList.toggle('above', top < rect.top)
     box.style.setProperty('--pointer', Math.max(20, Math.min(width - 20, center - left)) + 'px')
   }
 
@@ -157,7 +170,7 @@ globalThis.xReaderUI = (() => {
       top:-6px; transform:translateX(-50%) rotate(45deg); background:var(--paper);
       border-top:1px solid var(--edge); border-left:1px solid var(--edge); border-radius:3px 0 0 0; }
     .selection.above::before { top:auto; bottom:-6px; transform:translateX(-50%) rotate(225deg); }
-    .selection.detached::before { display:none; }
+    .selection.detached::before, .selection.offset::before { display:none; }
     .selection .tools { gap:3px; position:sticky; top:-6px; background:var(--paper);
       cursor:grab; user-select:none; touch-action:none; }
     .selection .tools.dragging { cursor:grabbing; }
