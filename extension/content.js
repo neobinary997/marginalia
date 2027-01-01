@@ -203,7 +203,7 @@
       refresh = button(output, () => selectedTask === 'translate' ? load(true, !!value) : explain(!!explanation.value))
       body.append(bar, source, output, error)
       box.append(body)
-      const clamp = xReaderUI.movable(host, box, bar)
+      const clamp = xReaderUI.movable(host, box, bar, sizeSource)
       keepPosition = () => {
         sizeSource()
         clamp()

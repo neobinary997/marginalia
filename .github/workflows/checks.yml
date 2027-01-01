@@ -23,6 +23,6 @@ jobs:
       - run: pnpm package
       - uses: actions/upload-artifact@v7
         with:
-          name: marginalia-x
-          path: dist/marginalia-x-*.zip
+          name: marginalia
+          path: dist/marginalia-*.zip
           if-no-files-found: error

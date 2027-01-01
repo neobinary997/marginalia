@@ -1,6 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
-  <rect x="2" y="2" width="114" height="114" rx="27" fill="#090b10"/>
-  <path fill="white" d="M18 22h25l19 26 23-26h10L67 54l29 41H71L51 67 26 95H16l30-34zm13 7 44 59h8L39 29Z" fill-rule="evenodd"/>
-  <path d="M81 65h31c9 0 14 5 14 14v29c0 9-5 14-14 14H89l-16 6v-8c-5-2-7-6-7-12V79c0-9 5-14 15-14Z" fill="#1186e6"/>
-  <path d="M96 76v6M79 84h34M106 85c-3 12-11 21-26 26M86 85c3 12 11 21 26 26" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <title>旁译 Marginalia</title>
+  <defs>
+    <linearGradient id="ink" x1="16" y1="4" x2="108" y2="124" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#307BFF"/>
+      <stop offset="1" stop-color="#1544CE"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="30" fill="url(#ink)"/>
+  <path d="M18 33Q18 29 22 29C38 29 51 35 60 44V103C50 94 37 89 22 89Q18 89 18 85Z" fill="#fff"/>
+  <path d="M110 33Q110 29 106 29C90 29 77 35 68 44V103C78 94 91 89 106 89Q110 89 110 85Z" fill="#E5F2FF"/>
+  <path d="M81 34Q89 30 99 29V65L90 60L81 69Z" fill="#FFB825"/>
+  <path d="M30 49Q40 50 49 56M30 64Q40 65 49 71" stroke="#225DEF" stroke-width="6" stroke-linecap="round"/>
 </svg>

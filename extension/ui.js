@@ -10,6 +10,7 @@ globalThis.xReaderUI = (() => {
     pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
     play: 'M6 3l14 9-14 9z',
     grip: 'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',
+    corner: 'M5 19 19 5M12 19l7-7',
     pin: 'm14 3 7 7m-6-6-6 5-4 1 9 9 1-4 5-6M9.5 14.5 3 21',
     close: 'm6 6 12 12M6 18 18 6'
   }
@@ -79,7 +80,7 @@ globalThis.xReaderUI = (() => {
 
   // Once moved or pinned, keep viewport coordinates through async results,
   // task switches and resizes instead of anchoring to an old text selection.
-  function movable(host, box, bar) {
+  function movable(host, box, bar, sizeSource) {
     let drag
     function move(left, top) {
       box.classList.add('detached')
@@ -97,23 +98,43 @@ globalThis.xReaderUI = (() => {
     grip.title = '按住拖动浮窗'
     grip.append(icon('grip'))
     bar.prepend(grip)
-    bar.addEventListener('pointerdown', event => {
+    const corner = document.createElement('span')
+    corner.className = 'resize'
+    corner.title = '按住拖动调整浮窗大小'
+    corner.append(icon('corner'))
+    box.append(corner)
+
+    function start(event) {
       if (drag || event.button !== 0 || event.target.closest('button')) return
       event.preventDefault()
-      const {left, top} = host.getBoundingClientRect()
-      bar.setPointerCapture(event.pointerId)
-      drag = {id:event.pointerId, x:event.clientX - left, y:event.clientY - top}
-      bar.classList.add('dragging')
-    })
-    bar.addEventListener('pointermove', event => {
-      if (drag && event.pointerId === drag.id) move(event.clientX - drag.x, event.clientY - drag.y)
-    })
+      const handle = event.currentTarget
+      handle.setPointerCapture(event.pointerId)
+      drag = {id:event.pointerId, x:event.clientX, y:event.clientY, rect:host.getBoundingClientRect()}
+      handle.classList.add('dragging')
+    }
+    function update(event) {
+      if (!drag || event.pointerId !== drag.id) return
+      const {left, top, width, height} = drag.rect
+      const dx = event.clientX - drag.x
+      const dy = event.clientY - drag.y
+      if (event.currentTarget === bar) return move(left + dx, top + dy)
+      // Keep the opposite corner anchored, even near the viewport edge.
+      box.classList.add('detached')
+      box.style.maxHeight = 'calc(100vh - 16px)'
+      box.style.width = Math.min(innerWidth - left - 8, Math.max(284, width + dx)) + 'px'
+      box.style.height = Math.min(innerHeight - top - 8, Math.max(88, height + dy)) + 'px'
+      sizeSource()
+    }
     function stop(event) {
       if (!drag || event.pointerId !== drag.id) return
       drag = undefined
-      bar.classList.remove('dragging')
+      event.currentTarget.classList.remove('dragging')
     }
-    for (const type of ['pointerup','pointercancel','lostpointercapture']) bar.addEventListener(type, stop)
+    for (const handle of [bar, corner]) {
+      handle.addEventListener('pointerdown', start)
+      handle.addEventListener('pointermove', update)
+      for (const type of ['pointerup','pointercancel','lostpointercapture']) handle.addEventListener(type, stop)
+    }
     return keepPosition
   }
 
@@ -164,22 +185,30 @@ globalThis.xReaderUI = (() => {
     .popup { position:relative; background:var(--paper); color:var(--ink);
       box-shadow:0 10px 27px var(--shadow),0 2px 7px var(--shadow),0 0 0 1px var(--edge);
       max-width:calc(100vw - 16px); border-radius:17px; }
-    .selection { max-width:min(350px,calc(100vw - 16px)); }
-    .selection.expanded, .selection:has(.source:not([hidden])) { width:min(320px,calc(100vw - 16px)); }
+    .selection { display:flex; flex-direction:column; width:min(320px,calc(100vw - 16px)); padding-bottom:14px; }
+    .selection:not(.expanded):has(.source[hidden]) {
+      width:auto !important; height:auto !important; max-width:min(350px,calc(100vw - 16px)); padding-bottom:0; }
+    .selection:not(.expanded):has(.source[hidden]) .resize { display:none; }
+    .selection .resize { position:absolute; bottom:0; right:0; width:22px; height:22px;
+      display:grid; place-items:center; cursor:nwse-resize; color:var(--sub);
+      touch-action:none; user-select:none; opacity:.72; }
+    .selection .resize:hover, .selection .resize.dragging { color:var(--blue); opacity:1; }
+    .selection .resize svg { stroke-width:2.3; }
     .selection::before { content:""; position:absolute; width:12px; height:12px; left:var(--pointer);
       top:-6px; transform:translateX(-50%) rotate(45deg); background:var(--paper);
       border-top:1px solid var(--edge); border-left:1px solid var(--edge); border-radius:3px 0 0 0; }
     .selection.above::before { top:auto; bottom:-6px; transform:translateX(-50%) rotate(225deg); }
     .selection.detached::before, .selection.offset::before { display:none; }
-    .selection .tools { gap:3px; position:sticky; top:-6px; background:var(--paper);
-      cursor:grab; user-select:none; touch-action:none; }
+    .selection .tools { gap:3px; position:sticky; top:0; padding-top:6px; background:var(--paper);
+      border-radius:8px 8px 0 0; cursor:grab; user-select:none; touch-action:none; }
     .selection .tools.dragging { cursor:grabbing; }
     .selection span.grip { display:grid; place-items:center; min-width:20px; height:30px; color:var(--sub); }
     .selection .tools button:not(.round) { padding:4px 8px; }
     .selection .tools button.pin { margin-left:auto; }
     .selection .tools button.pin[aria-pressed=true] svg { fill:currentColor; }
-    .selection .body { max-height:inherit; padding:6px 8px; overflow:auto; overscroll-behavior:contain; }
-    .expanded .body { padding:9px 11px 11px; }
+    .selection .body { flex:auto; padding:0 8px 6px; overflow:auto; overscroll-behavior:contain; }
+    .expanded .body { padding:0 11px 1px; }
+    .expanded .tools { padding-top:9px; }
     .selection .source { display:flex; align-items:flex-start; gap:8px; margin:7px 5px 1px;
       padding-bottom:8px; border-bottom:1px solid var(--edge); color:var(--sub); }
     .source span { flex:none; padding:1px 5px; border-radius:5px; background:var(--soft); font-size:12px; }

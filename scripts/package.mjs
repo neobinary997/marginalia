@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const source = resolve('extension')
@@ -41,7 +41,7 @@ for (const file of files) {
 mkdirSync(output, { recursive: true })
 const temp = mkdtempSync(join(output, '.package-'))
 const archive = join(temp, 'extension.zip')
-const destination = join(output, 'marginalia-x-' + manifest.version + '.zip')
+const destination = join(output, 'marginalia-' + manifest.version + '.zip')
 try {
   execFileSync('zip', ['-q', '-X', archive, ...files], { cwd: source })
   execFileSync('zip', ['-q', '-X', archive, 'LICENSE'])
@@ -51,6 +51,12 @@ try {
   if (entries.length !== files.size || entries.some(file => !files.has(file))) {
     throw new Error('Unexpected ZIP contents')
   }
+  // Keep the old releases/latest/download URL usable during the rename.
+  const release = join(output, 'release')
+  mkdirSync(release, { recursive: true })
+  const assets = ['marginalia.zip', 'marginalia-x.zip']
+  for (const name of assets) copyFileSync(archive, join(temp, name))
+  for (const name of assets) renameSync(join(temp, name), join(release, name))
   renameSync(archive, destination)
   console.log(destination)
 } finally {

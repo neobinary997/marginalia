@@ -21,7 +21,10 @@ function fixture(t, html) {
   window.Range.prototype.getBoundingClientRect = () => new window.DOMRect(40, 50, 100, 20)
   window.Element.prototype.setPointerCapture = () => {}
   window.Element.prototype.getBoundingClientRect = function () {
-    return new window.DOMRect(parseFloat(this.style.left) || 0, parseFloat(this.style.top) || 0, 240, 100)
+    const box = shadows.get(this)?.querySelector('.selection')
+    const width = parseFloat(box?.style.width) || 240
+    const height = parseFloat(box?.style.height) || 100
+    return new window.DOMRect(parseFloat(this.style.left) || 0, parseFloat(this.style.top) || 0, width, height)
   }
   window.chrome = {runtime:{
     onMessage: {addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn)},
@@ -167,6 +170,14 @@ test('关闭按钮、Esc、清空缓存和停用网页划词均可关闭固定�
   }
 })
 
+function pointer(target, type, clientX, clientY) {
+  const {MouseEvent} = target.ownerDocument.defaultView
+  const event = new MouseEvent(type, {clientX, clientY, bubbles:true, composed:true, cancelable:true})
+  Object.assign(event, {pointerId:1, isPrimary:true, pointerType:'mouse'})
+  target.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 test('拖动工具栏后切换任务和异步结果保持位置，浮窗不越过窗口边缘', async t => {
   const page = fixture(t, '<p>Text</p>')
   const {window} = page
@@ -177,15 +188,9 @@ test('拖动工具栏后切换任务和异步结果保持位置，浮窗不越�
   const position = () => [parseFloat(host.style.left), parseFloat(host.style.top)]
   const drag = (target, x, y) => {
     const [left, top] = position()
-    const pointer = (type, clientX, clientY) => {
-      const event = new window.MouseEvent(type, {clientX, clientY, bubbles:true, composed:true, cancelable:true})
-      Object.assign(event, {pointerId:1, isPrimary:true, pointerType:'mouse'})
-      target.dispatchEvent(event)
-      return event.defaultPrevented
-    }
-    const prevented = pointer('pointerdown', left + 10, top + 10)
-    pointer('pointermove', left + 10 + x, top + 10 + y)
-    pointer('pointerup', left + 10 + x, top + 10 + y)
+    const prevented = pointer(target, 'pointerdown', left + 10, top + 10)
+    pointer(target, 'pointermove', left + 10 + x, top + 10 + y)
+    pointer(target, 'pointerup', left + 10 + x, top + 10 + y)
     return prevented
   }
   const tools = shadow.querySelector('.tools')
@@ -210,6 +215,58 @@ test('拖动工具栏后切换任务和异步结果保持位置，浮窗不越�
   window.innerHeight = 400
   window.dispatchEvent(new window.Event('resize'))
   assert.deepEqual(position(), [252, 292])
+})
+
+test('右下角缩放保留左上角和结果，固定多个浮窗后可分别调整尺寸', async t => {
+  const page = fixture(t, '<p>Text</p>')
+  const {window} = page
+  await page.inject()
+  page.select('p')
+  page.click('翻译')
+  const first = page.popup()
+  const box = first.querySelector('.selection')
+  const handle = box.querySelector('.resize')
+  assert.ok(handle, '浮窗缺少右下角缩放手柄')
+  const {left, top, right, bottom} = first.host.getBoundingClientRect()
+  const size = () => [box.style.width, box.style.height]
+  const position = () => [parseFloat(first.host.style.left), parseFloat(first.host.style.top)]
+  let captured
+  handle.setPointerCapture = id => { captured = id }
+  pointer(handle, 'pointerdown', right, bottom)
+  assert.equal(captured, 1)
+  pointer(handle, 'pointermove', right + 100, bottom + 60)
+  pointer(handle, 'pointerup', right + 100, bottom + 60)
+  pointer(handle, 'pointermove', right + 200, bottom + 120)
+  assert.deepEqual(size(), ['340px', '160px'])
+  assert.deepEqual(position(), [left, top])
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(first.querySelector('.result').textContent, '译文')
+  assert.deepEqual(size(), ['340px', '160px'])
+  page.click('帮我理解')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(size(), ['340px', '160px'])
+  page.click('固定浮窗')
+  page.select('p')
+  page.click('固定浮窗')
+  const second = page.popup().querySelector('.selection')
+  const secondHandle = second.querySelector('.resize')
+  const other = page.popup().host.getBoundingClientRect()
+  pointer(secondHandle, 'pointerdown', other.right, other.bottom)
+  pointer(secondHandle, 'pointermove', other.right + 80, other.bottom + 30)
+  pointer(secondHandle, 'pointerup', other.right + 80, other.bottom + 30)
+  assert.deepEqual(size(), ['340px', '160px'])
+  pointer(handle, 'pointerdown', left + 340, top + 160)
+  pointer(handle, 'pointermove', -1000, -1000)
+  assert.deepEqual(size(), ['284px', '88px'])
+  pointer(handle, 'pointermove', 3000, 3000)
+  const maximum = [window.innerWidth - left - 8 + 'px', window.innerHeight - top - 8 + 'px']
+  assert.deepEqual(size(), maximum)
+  pointer(handle, 'pointercancel', 3000, 3000)
+  pointer(handle, 'pointermove', 0, 0)
+  assert.deepEqual(size(), maximum)
+  assert.deepEqual(position(), [left, top])
+  assert.deepEqual([second.style.width, second.style.height], ['320px', '130px'])
+  assert.deepEqual(page.messages.map(m => m.type), ['translate', 'explain'])
 })
 
 test('同一选区连续固定三个结果，新浮窗避让已固定的窗口，单独关闭或取消固定互不影响', async t => {
