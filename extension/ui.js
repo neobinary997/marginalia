@@ -165,7 +165,7 @@ globalThis.xReaderUI = (() => {
       box-shadow:0 10px 27px var(--shadow),0 2px 7px var(--shadow),0 0 0 1px var(--edge);
       max-width:calc(100vw - 16px); border-radius:17px; }
     .selection { max-width:min(350px,calc(100vw - 16px)); }
-    .selection.expanded { width:min(320px,calc(100vw - 16px)); }
+    .selection.expanded, .selection:has(.source:not([hidden])) { width:min(320px,calc(100vw - 16px)); }
     .selection::before { content:""; position:absolute; width:12px; height:12px; left:var(--pointer);
       top:-6px; transform:translateX(-50%) rotate(45deg); background:var(--paper);
       border-top:1px solid var(--edge); border-left:1px solid var(--edge); border-radius:3px 0 0 0; }
@@ -180,6 +180,13 @@ globalThis.xReaderUI = (() => {
     .selection .tools button.pin[aria-pressed=true] svg { fill:currentColor; }
     .selection .body { max-height:inherit; padding:6px 8px; overflow:auto; overscroll-behavior:contain; }
     .expanded .body { padding:9px 11px 11px; }
+    .selection .source { display:flex; align-items:flex-start; gap:8px; margin:7px 5px 1px;
+      padding-bottom:8px; border-bottom:1px solid var(--edge); color:var(--sub); }
+    .source span { flex:none; padding:1px 5px; border-radius:5px; background:var(--soft); font-size:12px; }
+    .source p { margin:0; flex:1; min-width:0; font-size:14px; line-height:1.55;
+      white-space:pre-wrap; overflow-wrap:anywhere; text-align:start; user-select:text; }
+    .source:not(.full) p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
+    .source button { flex:none; min-height:23px; width:23px; color:var(--blue); }
     .selection .output { padding:6px 5px 0; display:flex; align-items:flex-start; gap:4px; }
     .selection .result { flex:1; min-width:0; padding-top:2px; }
     .selection .short { font-size:17px; font-weight:600; }

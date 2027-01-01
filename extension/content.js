@@ -182,24 +182,53 @@
     if (popup) {
       output = element('div', 'output')
       const body = element('div', 'body')
+      const source = element('div', 'source')
+      const original = element('p')
+      original.dir = 'auto'
+      source.hidden = true
+      source.append(element('span', '', '原文'), original)
+      const toggle = button(source, () => {
+        source.classList.toggle('full')
+        keepPosition()
+      }, 'chevron')
+      function sizeSource() {
+        if (source.hidden) return
+        const full = source.classList.contains('full')
+        toggle.hidden = !full && original.scrollHeight <= original.clientHeight
+        toggle.setAttribute('aria-expanded', String(full))
+        toggle.title = full ? '收起原文' : '展开原文'
+        toggle.setAttribute('aria-label', toggle.title)
+      }
       output.append(result, note)
       refresh = button(output, () => selectedTask === 'translate' ? load(true, !!value) : explain(!!explanation.value))
-      body.append(bar, output, error)
+      body.append(bar, source, output, error)
       box.append(body)
-      keepPosition = xReaderUI.movable(host, box, bar)
+      const clamp = xReaderUI.movable(host, box, bar)
+      keepPosition = () => {
+        sizeSource()
+        clamp()
+      }
       const pin = button(bar, () => {
         const fixing = !pinned.has(host)
+        source.hidden = !fixing
+        toggle.hidden = true
+        source.classList.remove('full')
+        original.textContent = fixing ? item.text : ''
         if (fixing) {
+          if (!box.classList.contains('detached')) {
+            sizeSource()
+            placeNearSelection()
+          }
           pinned.set(host, floating)
           floating = undefined
           stackPinned()
-          keepPosition()
         } else {
           dismiss()
           floating = pinned.get(host)
           pinned.delete(host)
           host.style.zIndex = '2147483647'
         }
+        keepPosition()
         pin.setAttribute('aria-pressed', String(fixing))
         pin.title = fixing ? '取消固定' : '固定浮窗'
         pin.setAttribute('aria-label', pin.title)
@@ -218,6 +247,11 @@
     function closePopup() {
       if (pinned.has(host)) dismissPinned(host)
       else if (floating?.host === host) dismiss()
+    }
+
+    function placeNearSelection() {
+      place(host, box, rect, onX ? anchor.closest(units) : null,
+        Array.from(pinned.keys(), other => other.getBoundingClientRect()))
     }
 
     function render() {
@@ -243,8 +277,7 @@
         refresh.hidden = current.busy
         iconButton(refresh, 'refresh', (current.value ? '重新' : '重试') + (showingNote ? '解读' : '翻译'))
         if (box.classList.contains('detached')) keepPosition()
-        else place(host, box, rect, onX ? anchor.closest(units) : null,
-          Array.from(pinned.keys(), other => other.getBoundingClientRect()))
+        else placeNearSelection()
         return
       }
       const partial = node.querySelector('button, [data-testid="tweet-text-show-more-link"]')
