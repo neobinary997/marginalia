@@ -152,6 +152,37 @@ test('划词解读只发送选中内容和相关语境，收起后可重新展�
   assert.equal(doc.querySelector('body > x-reader-ui'), null)
 })
 
+test('X 上固定划词结果后可操作帖内翻译，再固定新选区只保留一个固定浮窗', async t => {
+  const page = fixture(t, post(1, 'The agent can call tools.'), () => ({ok:true,value:'智能体'}))
+  const {doc,window} = page
+  const select = (start, end) => {
+    const range = doc.createRange()
+    const text = doc.querySelector('[lang=en]').firstChild
+    range.setStart(text,start)
+    range.setEnd(text,end)
+    window.getSelection().removeAllRanges()
+    window.getSelection().addRange(range)
+    doc.dispatchEvent(new window.KeyboardEvent('keyup',{key:'Shift'}))
+    return doc.querySelector('body > x-reader-ui:last-child')
+  }
+  const first = select(4,9)
+  page.panel(first).click('帮我理解')
+  page.panel(first).click('固定浮窗')
+  const inline = doc.querySelector('article x-reader-ui')
+  inline.dispatchEvent(new window.MouseEvent('pointerdown',{bubbles:true}))
+  page.panel(inline).click('翻译成中文')
+  await delay(0)
+  assert.ok(first.isConnected)
+  assert.ok(page.panel(first).text.includes('智能体'))
+  assert.ok(page.panel(inline).text.includes('原文的中文译文'))
+  const second = select(19,24)
+  assert.notEqual(second,first)
+  page.panel(second).click('固定浮窗')
+  assert.ok(!first.isConnected && second.isConnected)
+  assert.equal(doc.querySelectorAll('body > x-reader-ui').length,1)
+  assert.deepEqual(page.requests().map(call=>call.type), ['explain','translate'])
+})
+
 test('原文被替换后，旧请求的解读不会显示在新内容下', async t => {
   const pending = Promise.withResolvers()
   const page = fixture(t, post(1, 'Old text'), () => pending.promise)

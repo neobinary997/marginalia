@@ -9,6 +9,8 @@ globalThis.xReaderUI = (() => {
     refresh: 'M20 10a8.3 8.3 0 1 0-.6 6M20 4v6h-6',
     pause: 'M6 4h4v16H6zm8 0h4v16h-4z',
     play: 'M6 3l14 9-14 9z',
+    grip: 'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1',
+    pin: 'm14 3 7 7m-6-6-6 5-4 1 9 9 1-4 5-6M9.5 14.5 3 21',
     close: 'm6 6 12 12M6 18 18 6'
   }
 
@@ -32,7 +34,7 @@ globalThis.xReaderUI = (() => {
   }
 
   // Keep the pointer on the selected line, even when the window edge shifts the bubble.
-  function place(host, box, rect, unit) {
+  function place(host, box, rect, unit, avoid) {
     const gap = 11
     const below = innerHeight - rect.bottom - gap - 8
     const above = rect.top - gap - 8
@@ -49,9 +51,57 @@ globalThis.xReaderUI = (() => {
     if (height > space) box.style.maxHeight = space + 'px'
     const top = flip ? rect.top - gap - Math.min(height, space) : rect.bottom + gap
     host.style.left = left + 'px'
-    host.style.top = Math.max(8, Math.min(top, innerHeight - Math.min(height, space) - 8)) + 'px'
-    box.classList.toggle('above', flip)
+    let y = Math.max(8, Math.min(top, innerHeight - Math.min(height, space) - 8))
+    // Try the opposite side of the selection when comparing with a pinned result.
+    if (avoid && left < avoid.right && left + width > avoid.left &&
+        y < avoid.bottom && y + height > avoid.top) {
+      const other = flip ? rect.bottom + gap : rect.top - gap - height
+      if (other >= 8 && other + height <= innerHeight - 8 &&
+          (other + height <= avoid.top || other >= avoid.bottom)) y = other
+    }
+    host.style.top = y + 'px'
+    box.classList.toggle('above', y < rect.top)
     box.style.setProperty('--pointer', Math.max(20, Math.min(width - 20, center - left)) + 'px')
+  }
+
+  // Once moved or pinned, keep viewport coordinates through async results,
+  // task switches and resizes instead of anchoring to an old text selection.
+  function movable(host, box, bar) {
+    let drag
+    function move(left, top) {
+      box.classList.add('detached')
+      box.style.maxHeight = 'calc(100vh - 16px)'
+      const {width, height} = host.getBoundingClientRect()
+      host.style.left = Math.max(8, Math.min(left, innerWidth - width - 8)) + 'px'
+      host.style.top = Math.max(8, Math.min(top, innerHeight - height - 8)) + 'px'
+    }
+    function keepPosition() {
+      const {left, top} = host.getBoundingClientRect()
+      move(left, top)
+    }
+    const grip = document.createElement('span')
+    grip.className = 'grip'
+    grip.title = '按住拖动浮窗'
+    grip.append(icon('grip'))
+    bar.prepend(grip)
+    bar.addEventListener('pointerdown', event => {
+      if (drag || event.button !== 0 || event.target.closest('button')) return
+      event.preventDefault()
+      const {left, top} = host.getBoundingClientRect()
+      bar.setPointerCapture(event.pointerId)
+      drag = {id:event.pointerId, x:event.clientX - left, y:event.clientY - top}
+      bar.classList.add('dragging')
+    })
+    bar.addEventListener('pointermove', event => {
+      if (drag && event.pointerId === drag.id) move(event.clientX - drag.x, event.clientY - drag.y)
+    })
+    function stop(event) {
+      if (!drag || event.pointerId !== drag.id) return
+      drag = undefined
+      bar.classList.remove('dragging')
+    }
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) bar.addEventListener(type, stop)
+    return keepPosition
   }
 
   const styles = new CSSStyleSheet()
@@ -73,7 +123,7 @@ globalThis.xReaderUI = (() => {
       color:inherit; letter-spacing:normal; cursor:auto; }
     svg { display:block; width:16px; height:16px; flex:none; fill:none; stroke:currentColor;
       stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-    svg.more { stroke-width:3.4; }
+    svg.more, svg.grip { stroke-width:3.4; }
     svg.chevron { width:12px; height:12px; stroke-width:2.2; }
     [aria-expanded=true] .chevron { transform:rotate(180deg); }
     button { display:inline-flex; align-items:center; justify-content:center; gap:5px;
@@ -107,9 +157,14 @@ globalThis.xReaderUI = (() => {
       top:-6px; transform:translateX(-50%) rotate(45deg); background:var(--paper);
       border-top:1px solid var(--edge); border-left:1px solid var(--edge); border-radius:3px 0 0 0; }
     .selection.above::before { top:auto; bottom:-6px; transform:translateX(-50%) rotate(225deg); }
-    .selection .tools { gap:4px; position:sticky; top:-6px; background:var(--paper); }
+    .selection.detached::before { display:none; }
+    .selection .tools { gap:3px; position:sticky; top:-6px; background:var(--paper);
+      cursor:grab; user-select:none; touch-action:none; }
+    .selection .tools.dragging { cursor:grabbing; }
+    .selection span.grip { display:grid; place-items:center; min-width:20px; height:30px; color:var(--sub); }
     .selection .tools button:not(.round) { padding:4px 8px; }
-    .selection .tools .round { margin-left:auto; }
+    .selection .tools button.pin { margin-left:auto; }
+    .selection .tools button.pin[aria-pressed=true] svg { fill:currentColor; }
     .selection .body { max-height:inherit; padding:6px 8px; overflow:auto; overscroll-behavior:contain; }
     .expanded .body { padding:9px 11px 11px; }
     .selection .output { padding:6px 5px 0; display:flex; align-items:flex-start; gap:4px; }
@@ -132,5 +187,5 @@ globalThis.xReaderUI = (() => {
     }
     @media (forced-colors:active) { .popup, .extras, .note { outline:1px solid CanvasText; } }
   `)
-  return {styles, icon, iconButton, place}
+  return {styles, icon, iconButton, place, movable}
 })()

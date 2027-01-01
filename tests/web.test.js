@@ -19,6 +19,10 @@ function fixture(t, html) {
   }
   window.CSSStyleSheet.prototype.replaceSync = () => {}
   window.Range.prototype.getBoundingClientRect = () => new window.DOMRect(40, 50, 100, 20)
+  window.Element.prototype.setPointerCapture = () => {}
+  window.Element.prototype.getBoundingClientRect = function () {
+    return new window.DOMRect(parseFloat(this.style.left) || 0, parseFloat(this.style.top) || 0, 240, 100)
+  }
   window.chrome = {runtime:{
     onMessage: {addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn)},
     async sendMessage(msg) {
@@ -39,8 +43,13 @@ function fixture(t, html) {
     window.getSelection().addRange(range)
     doc.dispatchEvent(new window.KeyboardEvent('keyup', {key:'Shift'}))
   }
-  const popup = () => shadows.get(doc.querySelector('x-reader-ui'))
-  const click = label => [...popup().querySelectorAll('button')].find(button => button.textContent === label).click()
+  const popup = () => shadows.get(doc.querySelector('x-reader-ui:last-of-type'))
+  const click = label => {
+    const button = [...popup().querySelectorAll('button')].find(button =>
+      (button.getAttribute('aria-label') || button.textContent) === label)
+    assert.ok(button, '缺少按钮 ' + label)
+    button.click()
+  }
   const notify = type => listeners.forEach(fn => fn({type}))
   return {window, doc, messages, listeners, inject, select, popup, click, notify}
 }
@@ -110,4 +119,95 @@ test('折叠内容、透明文字和隐藏容器不进入划词语境', async t 
   page.select('b')
   page.click('翻译')
   assert.deepEqual({...page.messages[0].item.context}, {before:'Visible ', after:' end'})
+})
+
+test('固定浮窗保留译文，点击外部、滚动、调整窗口和再次划词均不替换它', async t => {
+  const page = fixture(t, '<p><b>First</b> <i>Second</i></p>')
+  const {window, doc} = page
+  await page.inject()
+  page.select('b')
+  page.click('翻译')
+  await new Promise(resolve => setImmediate(resolve))
+  const first = page.popup()
+  const pin = first.querySelector('[aria-label="固定浮窗"]')
+  assert.ok(pin)
+  assert.equal(pin.getAttribute('aria-pressed'), 'false')
+  pin.click()
+  assert.equal(pin.getAttribute('aria-pressed'), 'true')
+  assert.equal(pin.getAttribute('aria-label'), '取消固定')
+  doc.body.dispatchEvent(new window.MouseEvent('pointerdown', {bubbles:true}))
+  window.dispatchEvent(new window.Event('scroll'))
+  window.dispatchEvent(new window.Event('resize'))
+  assert.ok(first.host.isConnected)
+  page.select('i')
+  assert.equal(doc.querySelectorAll('x-reader-ui').length, 2)
+  assert.equal(first.querySelector('.result').textContent, '译文')
+  assert.equal(page.messages.length, 1)
+  window.dispatchEvent(new window.Event('scroll'))
+  assert.equal(page.popup(), first)
+  pin.click()
+  assert.equal(pin.getAttribute('aria-pressed'), 'false')
+  doc.body.dispatchEvent(new window.MouseEvent('pointerdown', {bubbles:true}))
+  assert.equal(page.popup(), undefined)
+})
+
+test('关闭按钮、Esc、清空缓存和停用网页划词均可关闭固定浮窗', async t => {
+  const page = fixture(t, '<p>Text</p>')
+  await page.inject()
+  for (const close of [
+    () => page.click('关闭'),
+    () => page.doc.dispatchEvent(new page.window.KeyboardEvent('keyup', {key:'Escape'})),
+    () => page.notify('cleared'),
+    () => page.notify('disableWeb')
+  ]) {
+    page.select('p')
+    page.click('固定浮窗')
+    close()
+    assert.equal(page.popup(), undefined)
+  }
+})
+
+test('拖动工具栏后切换任务和异步结果保持位置，浮窗不越过窗口边缘', async t => {
+  const page = fixture(t, '<p>Text</p>')
+  const {window} = page
+  await page.inject()
+  page.select('p')
+  const shadow = page.popup()
+  const {host} = shadow
+  const position = () => [parseFloat(host.style.left), parseFloat(host.style.top)]
+  const drag = (target, x, y) => {
+    const [left, top] = position()
+    const pointer = (type, clientX, clientY) => {
+      const event = new window.MouseEvent(type, {clientX, clientY, bubbles:true, composed:true, cancelable:true})
+      Object.assign(event, {pointerId:1, isPrimary:true, pointerType:'mouse'})
+      target.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    const prevented = pointer('pointerdown', left + 10, top + 10)
+    pointer('pointermove', left + 10 + x, top + 10 + y)
+    pointer('pointerup', left + 10 + x, top + 10 + y)
+    return prevented
+  }
+  const tools = shadow.querySelector('.tools')
+  const [left, top] = position()
+  page.click('翻译')
+  assert.equal(drag(tools, 90, 50), true)
+  const moved = [left + 90, top + 50]
+  assert.deepEqual(position(), moved)
+  await new Promise(resolve => setImmediate(resolve))
+  page.click('帮我理解')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(position(), moved)
+  assert.equal(drag(shadow.querySelector('button'), 20, 20), false)
+  assert.equal(drag(shadow.querySelector('.note p'), 20, 20), false)
+  assert.deepEqual(position(), moved)
+  drag(tools, -2000, -2000)
+  assert.deepEqual(position(), [8, 8])
+  drag(tools, 2000, 2000)
+  assert.deepEqual(position(), [window.innerWidth - 240 - 8, window.innerHeight - 100 - 8])
+  page.click('固定浮窗')
+  window.innerWidth = 500
+  window.innerHeight = 400
+  window.dispatchEvent(new window.Event('resize'))
+  assert.deepEqual(position(), [252, 292])
 })
